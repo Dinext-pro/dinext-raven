@@ -77,7 +77,8 @@ describe("Плитка Raven Cloud на странице приложений", 
 			.then((fonts) => {
 				const interLoaded = [...fonts].some(
 					(font) =>
-						font.family.replaceAll('"', "") === "Inter" && font.status === "loaded"
+						/^Inter(?:Variable| Variable)?$/.test(font.family.replaceAll('"', "")) &&
+							font.status === "loaded"
 				);
 				expect(interLoaded, "загруженный Inter").to.equal(true);
 			});

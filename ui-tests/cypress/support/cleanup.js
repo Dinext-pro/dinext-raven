@@ -11,7 +11,8 @@ export function createCleanup() {
 			) {
 				return;
 			}
-			failures.push(`${method} for ${args.doctype} returned HTTP ${status}`);
+			const target = args.doctype ? ` for ${args.doctype}` : "";
+			failures.push(`${method}${target} returned HTTP ${status}`);
 		});
 	}
 

@@ -18,6 +18,11 @@ function readProjectDefaults() {
 	return defaults;
 }
 
+function setDeskTheme(theme) {
+	cy.window().then((win) => win.frappe.ui.set_theme(theme));
+	cy.get("html").should("have.attr", "data-theme", theme);
+}
+
 function checkSendIcon() {
 	cy.get(SEND_BUTTON)
 		.should("be.visible")
@@ -44,6 +49,8 @@ describe("Форматирование и отправка сообщения в
 	let fixtureStarted = false;
 	let restoreRavenOnDesk = false;
 	let taskName;
+	let channelId;
+	let memberSignedIn = false;
 
 	before(() => {
 		const password = Cypress.env("uiPassword");
@@ -124,24 +131,33 @@ describe("Форматирование и отправка сообщения в
 					user: member,
 				});
 			});
-		cy.login(member, password);
+		cy.login(member, password).then(() => {
+			memberSignedIn = true;
+		});
 		cy.openDesk();
 		cy.then(() =>
 			cy.createDocumentChannel({ doctype: "Task", name: taskName, channelName: channel })
-		).then(({ name }) =>
-			cy.call("raven.api.raven_message.send_message", {
+		).then(({ name }) => {
+			channelId = name;
+			return cy.call("raven.api.raven_message.send_message", {
 				channel_id: name,
 				text: `<p><a href="${FORMATTED_LINK}">Cypress link</a> <u>Cypress underline</u></p>`,
 				send_silently: true,
-			})
-		);
+			});
+		});
 	});
 
 	after(() => {
 		if (!fixtureStarted) return;
+		const cleanup = createCleanup();
+		if (memberSignedIn) {
+			cy.login(member, Cypress.env("uiPassword"));
+			cy.openDesk();
+			cleanup.request("logout", {});
+		}
 		cy.login("Administrator");
 		cy.openDesk();
-		const cleanup = createCleanup();
+		if (channelId) cleanup.remove("Raven Channel", [channelId]);
 		if (restoreRavenOnDesk) {
 			cleanup.request("frappe.client.set_value", {
 				doctype: "Raven Settings",
@@ -200,9 +216,9 @@ describe("Форматирование и отправка сообщения в
 			.should("be.visible")
 			.and("have.attr", "href", FORMATTED_LINK);
 		cy.contains(".raven-tiptap-renderer u", "Cypress underline").should("be.visible");
-		cy.switchDeskTheme("light");
+		setDeskTheme("light");
 		checkSendIcon();
-		cy.switchDeskTheme("dark");
+		setDeskTheme("dark");
 		checkSendIcon();
 		cy.get(".raven-chat-input textarea").type(reply);
 		cy.get(SEND_BUTTON).click();

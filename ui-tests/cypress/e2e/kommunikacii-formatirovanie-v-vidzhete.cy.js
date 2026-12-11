@@ -152,8 +152,11 @@ describe("Форматирование и отправка сообщения в
 		const cleanup = createCleanup();
 		if (memberSignedIn) {
 			cy.login(member, Cypress.env("uiPassword"));
-			cy.openDesk();
-			cleanup.request("logout", {});
+			cy.request({
+				url: "/api/method/logout",
+				failOnStatusCode: false,
+				log: false,
+			}).its("status").should("eq", 200);
 		}
 		cy.login("Administrator");
 		cy.openDesk();
@@ -220,10 +223,12 @@ describe("Форматирование и отправка сообщения в
 		checkSendIcon();
 		setDeskTheme("dark");
 		checkSendIcon();
-		cy.document().then((doc) => {
-			// A new fixture account can open the unrelated Desk onboarding tour.
-			doc.getElementById("driver-page-overlay")?.remove();
-			doc.querySelectorAll(".driver-popover").forEach((popover) => popover.remove());
+		cy.window().then((win) => {
+			// Keep the unrelated Desk tour from covering the send button when it redraws.
+			win.frappe.ui.currentTourInstance?.driver?.reset(true);
+			const style = win.document.createElement("style");
+			style.textContent = "#driver-page-overlay, .driver-popover { display: none !important; }";
+			win.document.head.append(style);
 		});
 		cy.intercept("POST", "**/api/method/raven.api.raven_message.send_message").as("sendReply");
 		cy.get(".raven-chat-input textarea").type(reply);

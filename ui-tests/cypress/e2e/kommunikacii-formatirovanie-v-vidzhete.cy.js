@@ -220,8 +220,15 @@ describe("Форматирование и отправка сообщения в
 		checkSendIcon();
 		setDeskTheme("dark");
 		checkSendIcon();
+		cy.document().then((doc) => {
+			// A new fixture account can open the unrelated Desk onboarding tour.
+			doc.getElementById("driver-page-overlay")?.remove();
+			doc.querySelectorAll(".driver-popover").forEach((popover) => popover.remove());
+		});
+		cy.intercept("POST", "**/api/method/raven.api.raven_message.send_message").as("sendReply");
 		cy.get(".raven-chat-input textarea").type(reply);
 		cy.get(SEND_BUTTON).click();
+		cy.wait("@sendReply").its("response.statusCode").should("eq", 200);
 		cy.contains(".raven-tiptap-renderer", reply).should("be.visible");
 		cy.get("@deskWarnings").then((warnings) => {
 			const messages = warnings.getCalls().map((call) => call.args.join(" "));

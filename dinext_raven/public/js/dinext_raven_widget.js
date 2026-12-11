@@ -269,7 +269,8 @@ dinext_raven.mount_desk_widget = function () {
 	const chat_element = document.createElement("div");
 	chat_element.className = "raven-chat";
 	main.appendChild(chat_element);
-	frappe.require("raven_chat.bundle.jsx").then(function () {
+	const bundle = frappe.boot.dinext_raven_desk_bundle || "raven_chat.bundle.jsx";
+	frappe.require(bundle).then(function () {
 		if (frappe.raven_chat || !(frappe.ui && frappe.ui.RavenChat)) {
 			return;
 		}

@@ -10,17 +10,33 @@ Cypress.env("ravenUsers", USERS);
 
 Cypress.Commands.add("login", (email, password) => {
 	const user = email || "Administrator";
-	const secret = password || Cypress.env("adminPassword");
-	if (!secret) {
-		throw new Error("CYPRESS_ADMIN_PASSWORD is required");
+	const sid = user === "Administrator" ? Cypress.env("sid") : null;
+	const secret = password || (user === "Administrator" ? Cypress.env("adminPassword") : null);
+	if (!sid && !secret) {
+		throw new Error("Cypress requires a test session or test credentials");
 	}
-	cy.session([user, secret], () => {
-		cy.request({
-			method: "POST",
-			url: "/api/method/login",
-			body: { usr: user, pwd: secret },
-		});
-	});
+	return cy.session(
+		[user, sid ? "sid" : "password"],
+		() => {
+			if (sid) {
+				cy.setCookie("sid", sid, { httpOnly: true, log: false });
+				return;
+			}
+			cy.request({
+				method: "POST",
+				url: "/api/method/login",
+				body: { usr: user, pwd: secret },
+				log: false,
+			});
+		},
+		{
+			validate() {
+				cy.request({ url: "/api/method/frappe.auth.get_logged_user", log: false })
+					.its("body.message")
+					.should("eq", user);
+			},
+		}
+	);
 });
 
 Cypress.Commands.add("call", (method, args = {}) => {
@@ -33,6 +49,7 @@ Cypress.Commands.add("call", (method, args = {}) => {
 					method: "POST",
 					url: `/api/method/${method}`,
 					body: args,
+					log: false,
 					headers: {
 						Accept: "application/json",
 						"Content-Type": "application/json",
@@ -45,6 +62,7 @@ Cypress.Commands.add("call", (method, args = {}) => {
 
 Cypress.Commands.add("ensureUser", ({ email, firstName, roles }) => {
 	const password = Cypress.env("uiPassword");
+	if (!password) throw new Error("CYPRESS_uiPassword is required for Cypress fixture users");
 	cy.call("frappe.client.get_list", {
 		doctype: "User",
 		filters: { name: email },

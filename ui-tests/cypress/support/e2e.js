@@ -3,8 +3,10 @@ import "./commands";
 
 before(() => {
 	const adminPassword = Cypress.env("adminPassword");
-	if (!adminPassword) {
-		throw new Error("CYPRESS_ADMIN_PASSWORD is required");
+	if (!adminPassword && !Cypress.env("sid")) {
+		throw new Error("CYPRESS_ADMIN_PASSWORD or CYPRESS_sid is required");
 	}
-	Cypress.env("uiPassword", `${adminPassword}-ui`);
+	if (!Cypress.env("uiPassword") && adminPassword) {
+		Cypress.env("uiPassword", `${adminPassword}-ui`);
+	}
 });

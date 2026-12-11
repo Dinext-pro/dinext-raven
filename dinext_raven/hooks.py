@@ -24,10 +24,14 @@ required_apps = ["dinext_common", "raven"]
 # Includes in <head>
 # ------------------
 
+update_website_context = "dinext_raven.website.update_apps_context"
+after_app_build = "dinext_raven.build.after_app_build"
+extend_bootinfo = "dinext_raven.build.extend_bootinfo"
+
 # include js, css files in header of desk.html
-app_include_css = "/assets/dinext_raven/css/dinext_raven.css?v=desk-widget-drag-1"
+app_include_css = "/assets/dinext_raven/css/dinext_raven.css?v=desk-widget-assets-2"
 app_include_js = [
-	"/assets/dinext_raven/js/dinext_raven_widget.js?v=desk-widget-drag-1",
+	"/assets/dinext_raven/js/dinext_raven_widget.js?v=desk-widget-assets-2",
 	"/assets/dinext_raven/js/dinext_raven_discuss.js?v=kanban-card-raven-1",
 ]
 

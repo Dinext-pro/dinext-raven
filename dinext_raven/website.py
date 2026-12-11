@@ -12,8 +12,10 @@ def update_apps_context(context):
 	apps = context.get("apps") or []
 	for index, tile in enumerate(apps):
 		if tile.get("name") == "raven_cloud" and tile.get("logo") == "/assets/raven_cloud/logo.png":
-			from raven.www.raven import get_favicon
+			logo = "/assets/raven/icons/icon-96x96.png"
+			if frappe.db.get_single_value("Raven Settings", "use_website_favicon"):
+				logo = frappe.get_website_settings("favicon") or logo
 
 			apps = list(apps)
-			apps[index] = {**tile, "logo": get_favicon() or "/assets/raven/icons/icon-96x96.png"}
+			apps[index] = {**tile, "logo": logo}
 			return {"apps": apps}

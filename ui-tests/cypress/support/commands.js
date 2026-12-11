@@ -8,6 +8,10 @@ const USERS = {
 
 Cypress.env("ravenUsers", USERS);
 
+function checkStatus(status, method) {
+	if (status < 200 || status >= 300) throw new Error(`${method} returned HTTP ${status}`);
+}
+
 Cypress.Commands.add("login", (email, password) => {
 	const user = email || "Administrator";
 	const sid = user === "Administrator" ? Cypress.env("sid") : null;
@@ -28,15 +32,19 @@ Cypress.Commands.add("login", (email, password) => {
 				body: { usr: user, pwd: secret },
 				log: false,
 				failOnStatusCode: false,
-			})
-				.its("status")
-				.should("eq", 200);
+			}).then(({ status }) => checkStatus(status, "login"));
 		},
 		{
 			validate() {
-				cy.request({ url: "/api/method/frappe.auth.get_logged_user", log: false })
-					.its("body.message")
-					.should("eq", user);
+				cy.request({
+					url: "/api/method/frappe.auth.get_logged_user",
+					log: false,
+					failOnStatusCode: false,
+				}).then(({ status, body }) => {
+					checkStatus(status, "frappe.auth.get_logged_user");
+					if (body.message !== user)
+						throw new Error("Frappe returned a different session user");
+				});
 			},
 		}
 	);
@@ -53,14 +61,18 @@ Cypress.Commands.add("call", (method, args = {}, { failOnStatusCode = true } = {
 					url: `/api/method/${method}`,
 					body: args,
 					log: false,
-					failOnStatusCode,
+					failOnStatusCode: false,
 					headers: {
 						Accept: "application/json",
 						"Content-Type": "application/json",
 						"X-Frappe-CSRF-Token": csrfToken,
 					},
 				})
-				.then((response) => (failOnStatusCode ? response.body.message : response));
+				.then((response) => {
+					if (!failOnStatusCode) return response;
+					checkStatus(response.status, method);
+					return response.body.message;
+				});
 		});
 });
 

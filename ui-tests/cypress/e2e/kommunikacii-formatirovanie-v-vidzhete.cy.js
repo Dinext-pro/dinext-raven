@@ -77,13 +77,19 @@ describe("Форматирование и отправка сообщения в
 		})
 			.then(([company]) =>
 				cy.call("frappe.client.insert", {
-					doc: { doctype: "Project", project_name: projectTitle, company: company.name },
+					doc: {
+						doctype: "Project",
+						__newname: `CY-RAVEN-PROJECT-${suffix}`,
+						project_name: projectTitle,
+						company: company.name,
+					},
 				})
 			)
 			.then((project) =>
 				cy.call("frappe.client.insert", {
 					doc: {
 						doctype: "Task",
+						__newname: `CY-RAVEN-TASK-${suffix}`,
 						subject: taskTitle,
 						project: project.name,
 						company: project.company,
@@ -140,10 +146,10 @@ describe("Форматирование и отправка сообщения в
 					});
 			});
 		}
-		cleanup.remove("User", [member]);
 		cleanup
 			.names("Raven User", { user: member })
 			.then((profiles) => cleanup.remove("Raven User", profiles));
+		cleanup.names("User", { name: member }).then((users) => cleanup.remove("User", users));
 		cleanup.check();
 	});
 

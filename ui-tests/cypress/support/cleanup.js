@@ -26,7 +26,9 @@ export function createCleanup() {
 			for (const name of names) request("frappe.client.delete", { doctype, name });
 		},
 		check() {
-			cy.then(() => expect(failures, "fixture cleanup errors").to.be.empty);
+			cy.then(() => {
+				if (failures.length) throw new Error(failures.join("\n"));
+			});
 		},
 	};
 }

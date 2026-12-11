@@ -3,6 +3,21 @@ import { createCleanup } from "../support/cleanup";
 const FORMATTED_LINK = "https://example.com/raven-desk";
 const SEND_BUTTON = ".raven-chat .raven-chat-input .send-button";
 
+function readProjectDefaults() {
+	let defaults = Cypress.env("ravenProjectDefaults") ?? {};
+	if (typeof defaults === "string") {
+		try {
+			defaults = JSON.parse(defaults);
+		} catch {
+			defaults = null;
+		}
+	}
+	if (!defaults || typeof defaults !== "object" || Array.isArray(defaults)) {
+		throw new Error("CYPRESS_ravenProjectDefaults must be a JSON object");
+	}
+	return defaults;
+}
+
 function checkSendIcon() {
 	cy.get(SEND_BUTTON)
 		.should("be.visible")
@@ -21,6 +36,7 @@ describe("Форматирование и отправка сообщения в
 	const bytes = globalThis.crypto.getRandomValues(new Uint8Array(10));
 	const suffix = Cypress.Buffer.from(bytes).toString("hex");
 	const member = `cypress.raven.formatting.${suffix}@example.com`;
+	const projectName = `CY-RAVEN-PROJECT-${suffix}`;
 	const projectTitle = `Cypress Raven formatting project ${suffix}`;
 	const taskTitle = `Cypress Raven formatting task ${suffix}`;
 	const channel = `cypress-formatting-${suffix}`;
@@ -32,6 +48,7 @@ describe("Форматирование и отправка сообщения в
 	before(() => {
 		const password = Cypress.env("uiPassword");
 		if (!password) throw new Error("CYPRESS_uiPassword is required for Cypress fixture users");
+		const projectDefaults = readProjectDefaults();
 		cy.login("Administrator");
 		cy.openDesk();
 		cy.call("frappe.client.get_list", {
@@ -78,10 +95,13 @@ describe("Форматирование и отправка сообщения в
 			.then(([company]) =>
 				cy.call("frappe.client.insert", {
 					doc: {
-						doctype: "Project",
-						__newname: `CY-RAVEN-PROJECT-${suffix}`,
-						project_name: projectTitle,
 						company: company.name,
+						...projectDefaults,
+						doctype: "Project",
+						name: projectName,
+						__newname: projectName,
+						project_name: projectTitle,
+						docstatus: 0,
 					},
 				})
 			)

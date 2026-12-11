@@ -1,3 +1,5 @@
+import { createCleanup } from "../support/cleanup";
+
 const FORMATTED_LINK = "https://example.com/raven-desk";
 const SEND_BUTTON = ".raven-chat .raven-chat-input .send-button";
 
@@ -16,58 +18,137 @@ function checkSendIcon() {
 }
 
 describe("Форматирование и отправка сообщения в виджете Desk", () => {
-	const member = () => Cypress.env("ravenUsers").member;
-	const stamp = Date.now();
-	const channel = `Cypress formatting ${stamp}`;
-	const reply = `Cypress reply ${stamp}`;
+	const bytes = globalThis.crypto.getRandomValues(new Uint8Array(10));
+	const suffix = Cypress.Buffer.from(bytes).toString("hex");
+	const member = `cypress.raven.formatting.${suffix}@example.com`;
+	const projectTitle = `Cypress Raven formatting project ${suffix}`;
+	const taskTitle = `Cypress Raven formatting task ${suffix}`;
+	const channel = `cypress-formatting-${suffix}`;
+	const reply = `Cypress reply ${suffix}`;
+	let fixtureStarted = false;
+	let restoreRavenOnDesk = false;
 	let taskName;
-	let channelId;
-	let ravenOnDesk;
 
 	before(() => {
+		const password = Cypress.env("uiPassword");
+		if (!password) throw new Error("CYPRESS_uiPassword is required for Cypress fixture users");
 		cy.login("Administrator");
 		cy.openDesk();
-		cy.ensureUser({
-			email: member(),
-			firstName: "Cypress Raven Member",
-			roles: ["System Manager", "Raven User"],
+		cy.call("frappe.client.get_list", {
+			doctype: "User",
+			filters: { name: member },
+			fields: ["name"],
+		}).then((users) => {
+			expect(users, "fresh fixture user").to.be.empty;
+			fixtureStarted = true;
+			return cy
+				.call(
+					"frappe.client.insert",
+					{
+						doc: {
+							doctype: "User",
+							email: member,
+							first_name: "Cypress Raven Formatter",
+							send_welcome_email: 0,
+							user_type: "System User",
+							new_password: password,
+							language: "ru",
+							roles: [{ role: "Raven User" }],
+						},
+					},
+					{ failOnStatusCode: false }
+				)
+				.its("status")
+				.should("eq", 200);
 		});
 		cy.call("frappe.client.get_single_value", {
 			doctype: "Raven Settings",
 			field: "show_raven_on_desk",
 		}).then((enabled) => {
-			ravenOnDesk = Boolean(Number(enabled));
+			if (!Number(enabled)) {
+				restoreRavenOnDesk = true;
+				return cy.setRavenOnDesk(true);
+			}
 		});
-		cy.setRavenOnDesk(true);
-		cy.login(member(), Cypress.env("uiPassword"));
-		cy.openDesk();
-		cy.insertTask(`Cypress formatting task ${stamp}`)
-			.then((name) => {
-				taskName = name;
-				return cy.createDocumentChannel({ doctype: "Task", name, channelName: channel });
-			})
-			.then(({ name }) => {
-				channelId = name;
-				return cy.call("raven.api.raven_message.send_message", {
-					channel_id: name,
-					text: `<p><a href="${FORMATTED_LINK}">Cypress link</a> <u>Cypress underline</u></p>`,
-					send_silently: true,
+		cy.call("frappe.client.get_list", {
+			doctype: "Company",
+			fields: ["name"],
+			limit_page_length: 1,
+		})
+			.then(([company]) =>
+				cy.call("frappe.client.insert", {
+					doc: { doctype: "Project", project_name: projectTitle, company: company.name },
+				})
+			)
+			.then((project) =>
+				cy.call("frappe.client.insert", {
+					doc: {
+						doctype: "Task",
+						subject: taskTitle,
+						project: project.name,
+						company: project.company,
+					},
+				})
+			)
+			.then((task) => {
+				taskName = task.name;
+				return cy.call("frappe.share.add", {
+					doctype: "Task",
+					name: taskName,
+					user: member,
 				});
 			});
+		cy.login(member, password);
+		cy.openDesk();
+		cy.then(() =>
+			cy.createDocumentChannel({ doctype: "Task", name: taskName, channelName: channel })
+		).then(({ name }) =>
+			cy.call("raven.api.raven_message.send_message", {
+				channel_id: name,
+				text: `<p><a href="${FORMATTED_LINK}">Cypress link</a> <u>Cypress underline</u></p>`,
+				send_silently: true,
+			})
+		);
 	});
 
 	after(() => {
-		if (ravenOnDesk === undefined && !taskName) return;
+		if (!fixtureStarted) return;
 		cy.login("Administrator");
 		cy.openDesk();
-		if (ravenOnDesk !== undefined) cy.setRavenOnDesk(ravenOnDesk);
-		if (channelId)
-			cy.call("frappe.client.delete", { doctype: "Raven Channel", name: channelId });
-		if (taskName) cy.call("frappe.client.delete", { doctype: "Task", name: taskName });
+		const cleanup = createCleanup();
+		if (restoreRavenOnDesk) {
+			cleanup.request("frappe.client.set_value", {
+				doctype: "Raven Settings",
+				name: "Raven Settings",
+				fieldname: { show_raven_on_desk: 0 },
+			});
+		}
+		for (const [doctype, filters] of [
+			["Task", { subject: taskTitle }],
+			["Project", { project_name: projectTitle }],
+		]) {
+			cleanup.names(doctype, filters).then((documents) => {
+				if (!documents.length) return;
+				return cleanup
+					.names("Raven Channel", {
+						linked_doctype: doctype,
+						linked_document: ["in", documents],
+					})
+					.then((channels) => {
+						cleanup.remove("Raven Channel", channels);
+						cleanup.remove(doctype, documents);
+					});
+			});
+		}
+		cleanup.remove("User", [member]);
+		cleanup
+			.names("Raven User", { user: member })
+			.then((profiles) => cleanup.remove("Raven User", profiles));
+		cleanup.check();
 	});
 
 	it("отображает ссылку и подчёркивание и отправляет ответ кнопкой в тёмной теме", () => {
-		cy.login(member(), Cypress.env("uiPassword"));
+		cy.login(member, Cypress.env("uiPassword"));
 		cy.visit("/app", {
 			onBeforeLoad(win) {
 				cy.spy(win.console, "warn").as("deskWarnings");

@@ -27,7 +27,10 @@ Cypress.Commands.add("login", (email, password) => {
 				url: "/api/method/login",
 				body: { usr: user, pwd: secret },
 				log: false,
-			});
+				failOnStatusCode: false,
+			})
+				.its("status")
+				.should("eq", 200);
 		},
 		{
 			validate() {
@@ -39,7 +42,7 @@ Cypress.Commands.add("login", (email, password) => {
 	);
 });
 
-Cypress.Commands.add("call", (method, args = {}) => {
+Cypress.Commands.add("call", (method, args = {}, { failOnStatusCode = true } = {}) => {
 	return cy
 		.window()
 		.its("frappe.csrf_token")
@@ -50,13 +53,14 @@ Cypress.Commands.add("call", (method, args = {}) => {
 					url: `/api/method/${method}`,
 					body: args,
 					log: false,
+					failOnStatusCode,
 					headers: {
 						Accept: "application/json",
 						"Content-Type": "application/json",
 						"X-Frappe-CSRF-Token": csrfToken,
 					},
 				})
-				.then((response) => response.body.message);
+				.then((response) => (failOnStatusCode ? response.body.message : response));
 		});
 });
 

@@ -1,3 +1,5 @@
+import { createCleanup } from "../support/cleanup";
+
 const FALLBACK_ICON = "/assets/raven/icons/icon-96x96.png";
 const SITE_ICON = "/assets/raven/icons/icon-192x192.png";
 const INTER_CSS = "/assets/frappe/css/fonts/inter/inter.css";
@@ -6,12 +8,8 @@ function singleField(doctype, field) {
 	return cy.call("frappe.client.get_single_value", { doctype, field });
 }
 
-function updateSetting(doctype, field, value) {
-	return cy.call("frappe.client.set_value", {
-		doctype,
-		name: doctype,
-		fieldname: { [field]: value },
-	});
+function setting(doctype, field, value) {
+	return { doctype, name: doctype, fieldname: { [field]: value } };
 }
 
 function checkRavenCloudIcon(expected) {
@@ -29,9 +27,16 @@ function checkRavenCloudIcon(expected) {
 describe("Плитка Raven Cloud на странице приложений", () => {
 	let savedFavicon;
 	let savedPreference;
-	let restoreSettings = false;
+	let restore;
 
-	before(() => {
+	function updateSetting(doctype, field, value, previous) {
+		if (value === previous) return;
+		restore.push(setting(doctype, field, previous));
+		return cy.call("frappe.client.set_value", setting(doctype, field, value));
+	}
+
+	beforeEach(() => {
+		restore = [];
 		cy.login("Administrator");
 		cy.openDesk();
 		singleField("Website Settings", "favicon").then((value) => {
@@ -39,25 +44,20 @@ describe("Плитка Raven Cloud на странице приложений", 
 		});
 		singleField("Raven Settings", "use_website_favicon").then((value) => {
 			savedPreference = Number(value || 0);
-			restoreSettings = true;
 		});
 	});
 
-	beforeEach(() => {
+	afterEach(() => {
+		if (!restore.length) return;
 		cy.login("Administrator");
 		cy.openDesk();
-	});
-
-	after(() => {
-		if (!restoreSettings) return;
-		cy.login("Administrator");
-		cy.openDesk();
-		updateSetting("Website Settings", "favicon", savedFavicon);
-		updateSetting("Raven Settings", "use_website_favicon", savedPreference);
+		const cleanup = createCleanup();
+		for (const change of restore.reverse()) cleanup.request("frappe.client.set_value", change);
+		cleanup.check();
 	});
 
 	it("отображает стандартную иконку Raven Cloud, сетку и шрифт Inter", () => {
-		updateSetting("Raven Settings", "use_website_favicon", 0);
+		updateSetting("Raven Settings", "use_website_favicon", 0, savedPreference);
 		cy.visit("/apps");
 		checkRavenCloudIcon(FALLBACK_ICON);
 		cy.get(".apps").should("have.css", "display", "grid");
@@ -101,8 +101,8 @@ describe("Плитка Raven Cloud на странице приложений", 
 	});
 
 	it("показывает favicon сайта при включённой настройке Raven", () => {
-		updateSetting("Website Settings", "favicon", SITE_ICON);
-		updateSetting("Raven Settings", "use_website_favicon", 1);
+		updateSetting("Website Settings", "favicon", SITE_ICON, savedFavicon);
+		updateSetting("Raven Settings", "use_website_favicon", 1, savedPreference);
 		cy.visit("/apps");
 		checkRavenCloudIcon(SITE_ICON);
 	});

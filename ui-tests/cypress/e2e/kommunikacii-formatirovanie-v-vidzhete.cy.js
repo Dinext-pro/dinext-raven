@@ -22,6 +22,7 @@ describe("Форматирование и отправка сообщения в
 	const reply = `Cypress reply ${stamp}`;
 	let taskName;
 	let channelId;
+	let ravenOnDesk;
 
 	before(() => {
 		cy.login("Administrator");
@@ -30,6 +31,12 @@ describe("Форматирование и отправка сообщения в
 			email: member(),
 			firstName: "Cypress Raven Member",
 			roles: ["System Manager", "Raven User"],
+		});
+		cy.call("frappe.client.get_single_value", {
+			doctype: "Raven Settings",
+			field: "show_raven_on_desk",
+		}).then((enabled) => {
+			ravenOnDesk = Boolean(Number(enabled));
 		});
 		cy.setRavenOnDesk(true);
 		cy.login(member(), Cypress.env("uiPassword"));
@@ -50,12 +57,13 @@ describe("Форматирование и отправка сообщения в
 	});
 
 	after(() => {
-		if (!taskName) return;
+		if (ravenOnDesk === undefined && !taskName) return;
 		cy.login("Administrator");
 		cy.openDesk();
+		if (ravenOnDesk !== undefined) cy.setRavenOnDesk(ravenOnDesk);
 		if (channelId)
 			cy.call("frappe.client.delete", { doctype: "Raven Channel", name: channelId });
-		cy.call("frappe.client.delete", { doctype: "Task", name: taskName });
+		if (taskName) cy.call("frappe.client.delete", { doctype: "Task", name: taskName });
 	});
 
 	it("отображает ссылку и подчёркивание и отправляет ответ кнопкой в тёмной теме", () => {

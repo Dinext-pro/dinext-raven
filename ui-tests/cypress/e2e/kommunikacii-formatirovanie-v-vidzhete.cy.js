@@ -146,6 +146,13 @@ describe("Форматирование и отправка сообщения в
 					});
 			});
 		}
+		const hufRole = "Huf User Role";
+		cleanup.names("DocType", { name: hufRole }).then((doctypes) => {
+			if (!doctypes.length) return;
+			return cleanup
+				.names(hufRole, { user: member })
+				.then((roles) => cleanup.remove(hufRole, roles));
+		});
 		cleanup
 			.names("Raven User", { user: member })
 			.then((profiles) => cleanup.remove("Raven User", profiles));

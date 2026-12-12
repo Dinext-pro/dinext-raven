@@ -8,6 +8,10 @@
 	display: none !important;
 }
 
+.raven-chat .raven-chat-input .send-button svg path {
+	fill: currentColor;
+}
+
 .raven-chat {
 	position: fixed !important;
 	bottom: 0;

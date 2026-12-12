@@ -592,16 +592,11 @@ dinext_raven.show_send_raven_dialog = function (source) {
 					if (!file.file_name) {
 						return;
 					}
-					list.append(`
-						<p class="flex">
-							<label class="attachment-radio">
-								<input type="radio" name="attachmentRadioGroup" data-file-url="${frappe.utils.escape_html(
-									file.file_url
-								)}">
-								<span class="ellipsis">${frappe.utils.escape_html(file.file_name)}</span>
-							</label>
-						</p>
-					`);
+					const label = $("<label>", { class: "attachment-radio" });
+					$("<input>", { type: "radio", name: "attachmentRadioGroup" })
+						.attr("data-file-url", file.file_url).appendTo(label);
+					$("<span>", { class: "ellipsis" }).text(file.file_name).appendTo(label);
+					list.append($("<p>", { class: "flex" }).append(label));
 				});
 			};
 			frappe.call({

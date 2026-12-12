@@ -345,24 +345,45 @@ dinext_raven.open_channel_in_widget = function (channel) {
 };
 
 dinext_raven.trigger_send_raven = function (frm) {
-	const hidden =
-		frm && frm.footer && frm.footer.frm && frm.wrapper
-			? $(frm.wrapper).find(".send-raven-button").get(0)
-			: null;
-	if (hidden) {
-		hidden.click();
-		return;
-	}
-	const ctx = dinext_raven.document_context(frm);
-	if (ctx) {
-		dinext_raven.show_send_raven_dialog(ctx);
-		return;
-	}
-	frappe.msgprint({
-		title: __("Send to chat or channel", null, DINEXT_RAVEN_CTX),
-		message: __("The Raven send dialog is not available on this form.", null, DINEXT_RAVEN_CTX),
-		indicator: "orange",
+	return dinext_raven.show_send_raven_dialog(frm);
+};
+
+dinext_raven.recipient_options = function (recipients) {
+	const labels = {
+		Channel: __("Channel", null, DINEXT_RAVEN_CTX),
+		User: __("Employee", null, DINEXT_RAVEN_CTX),
+		Bot: __("Bot", null, DINEXT_RAVEN_CTX),
+	};
+	const counts = new Map();
+	const stem = (row) => row.label + " · " + (labels[row.kind] || labels.User);
+	for (const row of recipients) counts.set(stem(row), (counts.get(stem(row)) || 0) + 1);
+	const used = new Set();
+	return recipients.map((row) => {
+		// Frappe Autocomplete resolves the visible label back to its value on blur.
+		// Keep it unique even when people, bots or channels share a display name.
+		let label = stem(row);
+		if (counts.get(label) > 1) {
+			label += " · " + row.context;
+		}
+		if (used.has(label)) {
+			label += " · " + row.name;
+		}
+		used.add(label);
+		return {
+			value: row.name,
+			label: frappe.utils.escape_html(label),
+			description: frappe.utils.escape_html(row.context || ""),
+		};
 	});
+};
+
+dinext_raven.channel_visibility_help = function (type) {
+	const help = {
+		Private: __("Only channel members can read the conversation.", null, DINEXT_RAVEN_CTX),
+		Public: __("Workspace members can read and join this channel.", null, DINEXT_RAVEN_CTX),
+		Open: __("Everyone in the workspace belongs to this channel.", null, DINEXT_RAVEN_CTX),
+	};
+	return help[type] || "";
 };
 
 dinext_raven.show_create_channel_dialog = function (source, on_created) {
@@ -370,77 +391,84 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 	if (!ctx) {
 		return;
 	}
-	frappe.call({
-		method: "dinext_raven.document_channels.api.get_invite_candidates",
-		args: { doctype: ctx.doctype, name: ctx.docname },
-		callback: function (r) {
-			const candidates = (r.message || []).map((row) => row.name);
-			const title_field = ctx.meta && ctx.meta.title_field;
-			const dialog = new frappe.ui.Dialog({
-				title: __("Create channel", null, DINEXT_RAVEN_CTX),
-				fields: [
-					{
-						fieldname: "channel_name",
-						label: __("Channel Name", null, DINEXT_RAVEN_CTX),
-						fieldtype: "Data",
-						default: (title_field && ctx.doc[title_field]) || ctx.docname,
-						reqd: 1,
-					},
-					{
-						fieldname: "channel_type",
-						label: __("Type", null, DINEXT_RAVEN_CTX),
-						fieldtype: "Select",
-						options: "Private\nPublic\nOpen",
-						default: "Private",
-						reqd: 1,
-					},
-					{
-						fieldname: "invitees",
-						label: __("Invite participants", null, DINEXT_RAVEN_CTX),
-						fieldtype: "MultiSelectPills",
-						get_data: function (txt) {
-							const query = (txt || "").toLowerCase();
-							return candidates
-								.filter((name) => name.toLowerCase().includes(query))
-								.map((name) => ({ value: name, description: name }));
-						},
-					},
-				],
-				primary_action_label: __("Create", null, DINEXT_RAVEN_CTX),
-				primary_action(values) {
-					frappe.call({
-						method: "dinext_raven.document_channels.api.create_document_channel",
-						args: {
-							doctype: ctx.doctype,
-							name: ctx.docname,
-							channel_name: values.channel_name,
-							channel_type: values.channel_type || "Private",
-							invitees: values.invitees || [],
-						},
-						freeze: true,
-						callback: function (created) {
-							dialog.hide();
-							frappe.show_alert({
-								message: __("Channel created", null, DINEXT_RAVEN_CTX),
-								indicator: "green",
-							});
-							if (on_created) {
-								on_created(created.message);
-							}
-						},
+	const candidates = frappe.xcall("dinext_raven.document_channels.api.get_invite_candidates", {
+		doctype: ctx.doctype, name: ctx.docname,
+	});
+	const title_field = ctx.meta && ctx.meta.title_field;
+	const dialog = new frappe.ui.Dialog({
+		title: __("Create channel", null, DINEXT_RAVEN_CTX),
+		fields: [
+			{
+				fieldname: "channel_name",
+				label: __("Channel Name", null, DINEXT_RAVEN_CTX),
+				fieldtype: "Data",
+				default: (title_field && ctx.doc[title_field]) || ctx.docname,
+				reqd: 1,
+			},
+			{
+				fieldname: "channel_type",
+				label: __("Type", null, DINEXT_RAVEN_CTX),
+				fieldtype: "Select",
+				options: "Private\nPublic\nOpen",
+				default: "Private",
+				description: dinext_raven.channel_visibility_help("Private"),
+				onchange() {
+					this.set_description(dinext_raven.channel_visibility_help(this.get_value()));
+				},
+				reqd: 1,
+			},
+			{
+				fieldname: "invitees",
+				label: __("Invite participants", null, DINEXT_RAVEN_CTX),
+				fieldtype: "MultiSelectPills",
+				description: __("Eligible invitees may receive read access to this document through sharing.", null, DINEXT_RAVEN_CTX),
+				get_data: function (txt) {
+					return candidates.then((rows) => {
+						const query = String(txt || "").toLocaleLowerCase();
+						return rows
+							.filter((row) => [row.name, row.full_name].some((value) => value?.toLocaleLowerCase().includes(query)))
+							.map((row) => ({
+								value: row.name,
+								label: frappe.utils.escape_html(row.full_name || row.name),
+								description: frappe.utils.escape_html(row.name),
+							}));
 					});
 				},
+			},
+		],
+		primary_action_label: __("Create", null, DINEXT_RAVEN_CTX),
+		primary_action(values) {
+			frappe.call({
+				method: "dinext_raven.document_channels.api.create_document_channel",
+				args: {
+					doctype: ctx.doctype,
+					name: ctx.docname,
+					channel_name: values.channel_name,
+					channel_type: values.channel_type || "Private",
+					invitees: values.invitees || [],
+				},
+				freeze: true,
+				callback: function (created) {
+					dialog.hide();
+					frappe.show_alert({
+						message: __("Channel created", null, DINEXT_RAVEN_CTX),
+						indicator: "green",
+					});
+					if (on_created) {
+						on_created(created.message);
+					}
+				},
 			});
-			dialog.show();
 		},
 	});
+	dialog.show();
 };
 
 dinext_raven.send_document_raven = function (opts) {
 	const message = (opts && opts.message) || "";
 	const insert_message = function (file_url) {
 		const ext = file_url ? String(file_url).split(".").pop() : "";
-		const is_image = /jpe?g|png|gif/i.test(ext);
+		const is_image = ["jpg", "jpeg", "png", "gif"].includes(ext.toLowerCase());
 		return frappe.db.insert({
 			doctype: "Raven Message",
 			channel_id: opts.channel,
@@ -473,16 +501,15 @@ dinext_raven.send_document_raven = function (opts) {
 		frappe.throw(__("Error sending message", null, DINEXT_RAVEN_CTX));
 	};
 	if (opts.file_name) {
-		frappe.db
+		return frappe.db
 			.get_value("File", { name: opts.file_name }, "file_url")
 			.then(function (res) {
 				return insert_message(res && res.message && res.message.file_url);
 			})
 			.then(done)
 			.catch(fail);
-		return;
 	}
-	insert_message("").then(done).catch(fail);
+	return insert_message(opts.file_url || "").then(done).catch(fail);
 };
 
 dinext_raven.show_send_raven_dialog = function (source) {
@@ -496,8 +523,8 @@ dinext_raven.show_send_raven_dialog = function (source) {
 		return;
 	}
 	frappe.call({
-		method: "raven.api.raven_channel.get_channels",
-		args: { hide_archived: true },
+		method: "dinext_raven.document_channels.api.get_document_recipients",
+		args: { doctype: ctx.doctype, name: ctx.docname },
 		callback: function (r) {
 			const channels = (r && r.message) || [];
 			if (!channels.length) {
@@ -508,39 +535,18 @@ dinext_raven.show_send_raven_dialog = function (source) {
 				});
 				return;
 			}
-			const dm_list = [];
-			const channel_list = [];
-			const channel_id = [];
-			channels.forEach(function (channel) {
-				if (channel.is_direct_message) {
-					dm_list.push(channel.full_name);
-					channel_id.push({ value: channel.name, name: channel.full_name });
-				} else {
-					channel_list.push(channel.channel_name);
-					channel_id.push({ value: channel.name, name: channel.channel_name });
-				}
-			});
+			const options = dinext_raven.recipient_options(channels);
+			const destination = new Set(channels.map((row) => row.name));
 			let attachments = [];
 			const dialog = new frappe.ui.Dialog({
 				title: __("Send a Raven", null, DINEXT_RAVEN_CTX),
+				minimizable: true,
 				fields: [
 					{
-						fieldname: "type",
-						label: __("Type", null, DINEXT_RAVEN_CTX),
-						fieldtype: "Select",
-						options: ["DM", "Channel"],
-						default: "Channel",
-						onchange: function () {
-							const field = dialog.get_field("channel");
-							field.df.options = this.value === "DM" ? dm_list : channel_list;
-							field.refresh();
-						},
-					},
-					{
 						fieldname: "channel",
-						label: __("Channel/DM", null, DINEXT_RAVEN_CTX),
-						fieldtype: "Select",
-						options: channel_list,
+						label: __("Channel or person", null, DINEXT_RAVEN_CTX),
+						fieldtype: "Autocomplete",
+						options,
 						reqd: 1,
 					},
 					{
@@ -557,21 +563,22 @@ dinext_raven.show_send_raven_dialog = function (source) {
 				],
 				primary_action_label: __("Send", null, DINEXT_RAVEN_CTX),
 				primary_action(values) {
-					const selected = channel_id.find((row) => row.name === values.channel);
-					if (!selected) {
+					if (!destination.has(values.channel)) {
 						frappe.throw(__("Error sending message", null, DINEXT_RAVEN_CTX));
 						return;
 					}
 					const checked =
-						$(dialog.wrapper).find("[data-file-name]:checked").attr("data-file-name") || "";
-					dinext_raven.send_document_raven({
-						channel: selected.value,
+						$(dialog.wrapper).find("[data-file-url]:checked").attr("data-file-url") || "";
+					return dinext_raven.send_document_raven({
+						channel: values.channel,
 						message: values.message || "",
-						file_name: checked,
+						file_url: checked,
 						doctype: ctx.doctype,
 						docname: ctx.docname,
+					}).then(() => {
+						dialog.hide();
+						if (source.docname === ctx.docname && !source.is_dirty?.()) source.reload_doc?.();
 					});
-					dialog.hide();
 				},
 				secondary_action_label: __("Discard", null, DINEXT_RAVEN_CTX),
 				secondary_action() {
@@ -588,8 +595,8 @@ dinext_raven.show_send_raven_dialog = function (source) {
 					list.append(`
 						<p class="flex">
 							<label class="attachment-radio">
-								<input type="radio" name="attachmentRadioGroup" data-file-name="${frappe.utils.escape_html(
-									file.name
+								<input type="radio" name="attachmentRadioGroup" data-file-url="${frappe.utils.escape_html(
+									file.file_url
 								)}">
 								<span class="ellipsis">${frappe.utils.escape_html(file.file_name)}</span>
 							</label>
@@ -621,6 +628,7 @@ dinext_raven.show_send_raven_dialog = function (source) {
 							docname: ctx.docname,
 							folder: "Home/Attachments",
 							on_success: function (attachment) {
+								if (source.docname === ctx.docname) source.attachments?.attachment_uploaded?.(attachment);
 								attachments.push(attachment);
 								render_rows();
 							},
@@ -634,102 +642,36 @@ dinext_raven.show_send_raven_dialog = function (source) {
 	});
 };
 
-dinext_raven.make_group_button = function (label) {
-	return $(`
-		<div class="inner-group-button" data-label="${encodeURIComponent(label)}">
-			<button type="button" class="btn btn-xs btn-default ellipsis" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-				${frappe.utils.escape_html(label)}
-				${frappe.utils.icon("select", "xs")}
-			</button>
-			<div role="menu" class="dropdown-menu"></div>
-		</div>
-	`);
-};
-
-dinext_raven.add_group_button_item = function ($group, label, handler) {
-	const item = $(
-		`<a class="dropdown-item" href="#" onclick="return false;" data-label="${encodeURIComponent(
-			label
-		)}">${frappe.utils.escape_html(label)}</a>`
-	);
-	item.on("click", function () {
-		handler();
-	});
-	$group.find(".dropdown-menu").append(item);
-	return item;
-};
-
-dinext_raven.init_group_button = function ($group) {
-	const button = $group.find("[data-toggle='dropdown']");
-	if (button.length && button.dropdown) {
-		button.dropdown({ boundary: "viewport" });
-	}
-};
-
 dinext_raven.render_discuss = function (frm) {
-	if (!dinext_raven.can_discuss(frm) || !frm.footer || !frm.footer.frm || !frm.footer.frm.timeline) {
+	const marker = "dinext-raven-form-action";
+	const page = frm.page;
+	const docname = frm.docname;
+	const generation = frm.dinext_raven_actions_generation = (frm.dinext_raven_actions_generation || 0) + 1;
+	page.actions.find("a." + marker).parent().remove();
+	if (!dinext_raven.can_discuss(frm)) {
 		return;
 	}
-	const actions = $(frm.wrapper).find(".timeline-actions .action-buttons");
-	if (!actions.length) {
-		return;
-	}
-	$(frm.wrapper).find(".send-raven-button").addClass("hidden").hide();
-	actions.find(".dinext-raven-timeline-controls").remove();
-
-	frappe.call({
-		method: "dinext_raven.document_channels.api.get_document_channels",
-		args: { doctype: frm.doctype, name: frm.docname },
-		callback: function (r) {
-			const channels = r.message || [];
-			const wrap = $('<span class="dinext-raven-timeline-controls"></span>');
-
-			if (channels.length === 1) {
-				const open_btn = $(
-					`<button type="button" class="btn btn-xs btn-default dinext-raven-open-channel" title="${frappe.utils.escape_html(
-						channels[0].channel_name
-					)}">${frappe.utils.icon("small-message", "xs")}</button>`
-				);
-				open_btn.on("click", function () {
-					dinext_raven.open_channel(channels[0]);
-				});
-				wrap.append(open_btn);
-			} else if (channels.length > 1) {
-				const channels_menu = dinext_raven.make_group_button(
-					__("Channels", null, DINEXT_RAVEN_CTX)
-				);
-				channels.forEach((channel) => {
-					dinext_raven.add_group_button_item(channels_menu, channel.channel_name, function () {
-						dinext_raven.open_channel(channel);
-					});
-				});
-				wrap.append(channels_menu);
-			}
-
-			const discuss = dinext_raven.make_group_button(__("Discuss", null, DINEXT_RAVEN_CTX));
-			dinext_raven.add_group_button_item(
-				discuss,
-				__("Send to chat or channel", null, DINEXT_RAVEN_CTX),
-				function () {
-					dinext_raven.trigger_send_raven(frm);
-				}
-			);
-			dinext_raven.add_group_button_item(
-				discuss,
-				__("Create channel", null, DINEXT_RAVEN_CTX),
-				function () {
-					dinext_raven.show_create_channel_dialog(frm, function (channel) {
-						dinext_raven.render_discuss(frm);
-						dinext_raven.open_created_channel(channel);
-					});
-				}
-			);
-			wrap.append(discuss);
-			actions.prepend(wrap);
-			wrap.find(".inner-group-button").each(function () {
-				dinext_raven.init_group_button($(this));
-			});
-		},
+	const add = (label, handler, type) => {
+		const action = page.add_action_item(label, handler);
+		action.addClass(marker).attr("data-dinext-raven-action", type);
+	};
+	add(__("Send to chat or channel", null, DINEXT_RAVEN_CTX), () => dinext_raven.trigger_send_raven(frm), "send");
+	add(__("Create channel", null, DINEXT_RAVEN_CTX), () => {
+		dinext_raven.show_create_channel_dialog(frm, (channel) => {
+			dinext_raven.render_discuss(frm);
+			dinext_raven.open_created_channel(channel);
+		});
+	}, "create");
+	frappe.xcall("dinext_raven.document_channels.api.get_document_channels", {
+		doctype: frm.doctype, name: docname,
+	}).then((channels) => {
+		if (frm.docname !== docname || frm.dinext_raven_actions_generation !== generation) {
+			return;
+		}
+		channels.forEach((channel) => {
+			const title = frappe.utils.escape_html(channel.channel_name || channel.name);
+			add(__("Open channel {0}", [title], DINEXT_RAVEN_CTX), () => dinext_raven.open_channel(channel), "open");
+		});
 	});
 };
 

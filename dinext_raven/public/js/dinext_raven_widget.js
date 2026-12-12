@@ -49,7 +49,7 @@ dinext_raven.write_widget_left = function (left) {
 
 dinext_raven.widget_max_left = function (chat) {
 	const width = chat.getBoundingClientRect().width;
-	return Math.max(0, window.innerWidth - width);
+	return Math.max(0, document.documentElement.clientWidth - width);
 };
 
 dinext_raven.clamp_widget_left = function (left, chat) {
@@ -279,6 +279,83 @@ dinext_raven.mount_desk_widget = function () {
 	});
 };
 
+dinext_raven.install_widget_search = function (chat) {
+	if (!chat || dinext_raven._search_widget === chat) return;
+	dinext_raven._widget_search_observer?.disconnect();
+	dinext_raven._search_widget = chat;
+	const toolbar = document.createElement("div");
+	toolbar.className = "dinext-raven-widget-search";
+	const button = document.createElement("button");
+	button.type = "button";
+	button.className = "btn btn-xs btn-default icon-btn";
+	const title = __("Search chats", null, "Dinext.Raven");
+	button.setAttribute("aria-label", title);
+	button.title = title;
+	button.innerHTML = frappe.utils.icon("search", "sm");
+	const input = document.createElement("input");
+	input.type = "search";
+	input.className = "form-control input-xs";
+	input.placeholder = title;
+	input.setAttribute("aria-label", title);
+	input.id = "dinext-raven-widget-filter";
+	button.setAttribute("aria-controls", input.id);
+	const status = document.createElement("div");
+	status.className = "dinext-raven-search-status text-muted small";
+	status.setAttribute("role", "status");
+	status.textContent = __("No matching chats", null, "Dinext.Raven");
+	toolbar.append(button, input, status);
+
+	function filter() {
+		const query = input.hidden ? "" : input.value.trim().toLocaleLowerCase();
+		let matches = 0;
+		for (const item of chat.querySelectorAll("button.raven-channel-list-item")) {
+			const name = item.querySelector(".raven-channel-list-item__name")?.textContent || "";
+			const visible = name.toLocaleLowerCase().includes(query);
+			item.classList.toggle("dinext-raven-search-miss", !visible);
+			if (visible) matches++;
+		}
+		status.hidden = !query || matches > 0;
+	}
+	function set_open(open) {
+		input.hidden = !open;
+		button.setAttribute("aria-expanded", String(open));
+		if (!open) input.value = "";
+		filter();
+	}
+	button.addEventListener("click", () => {
+		set_open(input.hidden);
+		if (!input.hidden) input.focus();
+	});
+	input.addEventListener("input", filter);
+	input.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") {
+			event.stopPropagation();
+			set_open(false);
+			button.focus();
+		}
+	});
+	set_open(false);
+	function sync() {
+		const list = chat.querySelector('.raven-container[data-open-state="true"] .raven-content-container[data-channel-list-view="true"]');
+		if (!list) {
+			toolbar.hidden = true;
+			if (!input.hidden) set_open(false);
+			return;
+		}
+		if (toolbar.parentElement !== chat) chat.appendChild(toolbar);
+		toolbar.hidden = false;
+		if (!input.hidden) filter();
+	}
+	// The toolbar is a sibling of Raven's own view. A selection still uses the
+	// original row, including its channel ID and its native click handler.
+	dinext_raven._widget_search_observer = new MutationObserver(sync);
+	dinext_raven._widget_search_observer.observe(chat, {
+		childList: true, subtree: true, characterData: true, attributes: true,
+		attributeFilter: ["data-open-state", "data-channel-list-view"],
+	});
+	sync();
+};
+
 dinext_raven.fix_desk_widget = function () {
 	dinext_raven.mount_desk_widget();
 	dinext_raven.inject_widget_styles();
@@ -287,6 +364,7 @@ dinext_raven.fix_desk_widget = function () {
 	if (chat && chat.parentElement !== document.body) {
 		document.body.appendChild(chat);
 	}
+	dinext_raven.install_widget_search(chat);
 	dinext_raven.bind_widget_drag();
 	dinext_raven.bind_window_resize();
 	dinext_raven.apply_widget_left(chat);

@@ -39,6 +39,36 @@ describe("Виджет чата на Desk", () => {
 		cy.setRavenOnDesk(true);
 	});
 
+
+	it("фильтрует доступные каналы и ЛС с клавиатуры и сбрасывает поиск", () => {
+		cy.openDesk("/app");
+		cy.expandWidget();
+		const panel = ".dinext-raven-widget-search";
+		const rows = ".raven-chat button.raven-channel-list-item";
+		cy.get(rows).first().find(".raven-channel-list-item__name").invoke("text").then((name) => {
+			cy.get(panel + " button").focus().realPress("Enter");
+			cy.get(panel + " input").should("be.focused").type(name, { parseSpecialCharSequences: false });
+			cy.get(rows + ":visible").each(($item) => {
+				expect($item.text().toLowerCase()).to.include(name.toLowerCase());
+			});
+			cy.get(panel + " input").clear().type("missing-conversation-a3df5b");
+			cy.get(rows + ":visible").should("not.exist");
+			cy.get(panel + " [role='status']").should("be.visible");
+			cy.get(panel + " input").realPress("Escape");
+			cy.get(panel + " button").should("be.focused").and("have.attr", "aria-expanded", "false");
+			cy.get(rows).first().click();
+			cy.get(".raven-chat-view-container").should("be.visible");
+			for (const width of [1440, 1280, 768, 390, 360]) {
+				cy.viewport(width, 800);
+				cy.get(".raven-chat-input button:visible, .raven-header .back-button:visible").each(($button) => {
+					const rect = $button[0].getBoundingClientRect();
+					expect(rect.left).to.be.gte(0);
+					expect(rect.right).to.be.lte($button[0].ownerDocument.documentElement.clientWidth + 1);
+				});
+			}
+		});
+	});
+
 	it("держит свёрнутую полосу без лишнего scroll и раскрывает список", () => {
 		cy.openDesk("/app");
 		cy.get(".raven-chat", { timeout: 20000 }).should("be.visible");

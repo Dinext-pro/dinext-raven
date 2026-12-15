@@ -46,12 +46,11 @@ describe("Обсуждение документа и сообщения в ви�
 	const member = `cypress.raven.formatting.${suffix}@example.com`;
 	const projectName = `CY-RAVEN-PROJECT-${suffix}`;
 	const projectTitle = `Cypress Raven formatting project ${suffix}`;
-	const taskTitle = `Cypress Raven formatting task ${suffix}`;
 	const channel = `cypress-formatting-${suffix}`;
 	const reply = `Cypress reply ${suffix}`;
 	let fixtureStarted = false;
 	let restoreRavenOnDesk = false;
-	let taskName;
+	let savedProject;
 	let channelId;
 	let memberSignedIn = false;
 
@@ -115,22 +114,11 @@ describe("Обсуждение документа и сообщения в ви�
 					},
 				})
 			)
-			.then((project) =>
-				cy.call("frappe.client.insert", {
-					doc: {
-						doctype: "Task",
-						__newname: `CY-RAVEN-TASK-${suffix}`,
-						subject: taskTitle,
-						project: project.name,
-						company: project.company,
-					},
-				})
-			)
-			.then((task) => {
-				taskName = task.name;
+			.then((project) => {
+				savedProject = project.name;
 				return cy.call("frappe.share.add", {
-					doctype: "Task",
-					name: taskName,
+					doctype: "Project",
+					name: savedProject,
 					user: member,
 				});
 			});
@@ -139,7 +127,7 @@ describe("Обсуждение документа и сообщения в ви�
 		});
 		cy.openDesk();
 		cy.then(() =>
-			cy.createDocumentChannel({ doctype: "Task", name: taskName, channelName: channel })
+			cy.createDocumentChannel({ doctype: "Project", name: savedProject, channelName: channel })
 		).then(({ name }) => {
 			channelId = name;
 			return cy.call("raven.api.raven_message.send_message", {
@@ -171,23 +159,16 @@ describe("Обсуждение документа и сообщения в ви�
 				fieldname: { show_raven_on_desk: 0 },
 			});
 		}
-		for (const [doctype, filters] of [
-			["Task", { subject: taskTitle }],
-			["Project", { project_name: projectTitle }],
-		]) {
-			cleanup.names(doctype, filters).then((documents) => {
-				if (!documents.length) return;
-				return cleanup
-					.names("Raven Channel", {
-						linked_doctype: doctype,
-						linked_document: ["in", documents],
-					})
-					.then((channels) => {
-						cleanup.remove("Raven Channel", channels);
-						cleanup.remove(doctype, documents);
-					});
+		cleanup.names("Project", { project_name: projectTitle }).then((projects) => {
+			if (!projects.length) return;
+			return cleanup.names("Raven Channel", {
+				linked_doctype: "Project",
+				linked_document: ["in", projects],
+			}).then((channels) => {
+				cleanup.remove("Raven Channel", channels);
+				cleanup.remove("Project", projects);
 			});
-		}
+		});
 		const hufRole = "Huf User Role";
 		cleanup.names("DocType", { name: hufRole }).then((doctypes) => {
 			if (!doctypes.length) return;
@@ -195,16 +176,20 @@ describe("Обсуждение документа и сообщения в ви�
 				.names(hufRole, { user: member })
 				.then((roles) => cleanup.remove(hufRole, roles));
 		});
-		cleanup
-			.names("Raven User", { user: member })
-			.then((profiles) => cleanup.remove("Raven User", profiles));
+		cleanup.names("Raven User", { user: member }).then((profiles) => {
+			if (!profiles.length) return;
+			return cleanup.names("Raven Workspace Member", { user: ["in", profiles] }).then((memberships) => {
+				cleanup.remove("Raven Workspace Member", memberships);
+				cleanup.remove("Raven User", profiles);
+			});
+		});
 		cleanup.names("User", { name: member }).then((users) => cleanup.remove("User", users));
 		cleanup.check();
 	});
 
 	it("показывает Discuss и значок связанного канала в Activity", () => {
 		cy.login(member, Cypress.env("uiPassword"));
-		cy.openDesk(`/app/task/${taskName}`);
+		cy.openDesk(`/app/project/${savedProject}`);
 		cy.get(discussToggle).click({ scrollBehavior: "center" });
 		cy.get(discuss).find('[data-dinext-raven-action="send"]').should("be.visible");
 		cy.get(discuss).find('[data-dinext-raven-action="create"]').should("be.visible");
@@ -219,7 +204,7 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.viewport(390, 844);
 		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.get_document_recipients")
 			.as("discussRecipients");
-		cy.openDesk(`/app/task/${taskName}`);
+		cy.openDesk(`/app/project/${savedProject}`);
 		cy.get(discussToggle).then(($toggle) => {
 			$toggle[0].scrollIntoView({ block: "center", behavior: "instant" });
 		});
@@ -262,6 +247,35 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.focused().should("have.attr", "data-dinext-raven-action", "create");
 		cy.realPress("Enter");
 		cy.get(".modal.show [data-fieldname='channel_name']").should("be.visible");
+	});
+
+	it("фильтрует чаты с клавиатуры и сохраняет управление после сужения окна", () => {
+		cy.viewport(1400, 960);
+		cy.login(member, Cypress.env("uiPassword"));
+		cy.openDesk("/app");
+		cy.expandWidget();
+		const panel = ".dinext-raven-widget-search";
+		const rows = ".raven-chat button.raven-channel-list-item";
+		cy.contains(rows, channel).should("be.visible");
+		cy.get(panel + " button").focus();
+		cy.realPress("Enter");
+		cy.get(panel + " input").should("be.focused").type(channel);
+		cy.get(rows + ":visible").should("have.length", 1).and("contain", channel);
+		cy.get(panel + " input").clear().type(`missing-${suffix}`);
+		cy.get(rows + ":visible").should("not.exist");
+		cy.get(panel + " [role='status']").should("be.visible");
+		cy.realPress("Escape");
+		cy.get(panel + " button").should("be.focused").and("have.attr", "aria-expanded", "false");
+		cy.contains(rows, channel).click();
+		cy.get(".raven-chat-view-container").should("be.visible");
+		for (const width of [1440, 1280, 768, 390, 360]) {
+			cy.viewport(width, 800);
+			cy.get(".raven-chat-input button:visible, .raven-header .back-button:visible").each(($button) => {
+				const rect = $button[0].getBoundingClientRect();
+				expect(rect.left).to.be.gte(0);
+				expect(rect.right).to.be.lte($button[0].ownerDocument.documentElement.clientWidth + 1);
+			});
+		}
 	});
 
 	it("отображает ссылку и подчёркивание и отправляет ответ кнопкой в тёмной теме", () => {

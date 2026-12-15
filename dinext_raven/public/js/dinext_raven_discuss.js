@@ -651,6 +651,18 @@ dinext_raven.make_activity_menu = function (label, class_name) {
 	`).addClass(class_name);
 };
 
+dinext_raven.prepend_activity_menu = function (actions, group) {
+	const scrollbar_width = window.innerWidth - document.documentElement.clientWidth;
+	const viewport = { boundariesElement: "viewport", padding: 5 + Math.max(0, scrollbar_width) };
+	actions.prepend(group);
+	group.children("button").dropdown({
+		boundary: "viewport",
+		popperConfig: {
+			modifiers: { flip: viewport, preventOverflow: viewport },
+		},
+	});
+};
+
 dinext_raven.add_activity_menu_item = function (group, type, label, handler) {
 	$('<button type="button" class="dropdown-item" role="menuitem"></button>')
 		.text(label)
@@ -675,8 +687,7 @@ dinext_raven.render_activity_discuss = function (frm, actions) {
 		});
 	});
 
-	actions.prepend(group);
-	group.children("button").dropdown({ boundary: "viewport" });
+	dinext_raven.prepend_activity_menu(actions, group);
 };
 
 dinext_raven.render_linked_channels = function (actions, channels) {
@@ -697,8 +708,7 @@ dinext_raven.render_linked_channels = function (actions, channels) {
 				dinext_raven.open_channel(channel);
 			});
 		});
-		actions.prepend(group);
-		group.children("button").dropdown({ boundary: "viewport" });
+		dinext_raven.prepend_activity_menu(actions, group);
 	}
 };
 

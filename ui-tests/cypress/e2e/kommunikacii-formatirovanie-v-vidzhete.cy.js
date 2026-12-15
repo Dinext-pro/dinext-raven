@@ -190,6 +190,8 @@ describe("Обсуждение документа и сообщения в ви�
 	it("показывает Discuss и значок связанного канала в Activity", () => {
 		cy.login(member, Cypress.env("uiPassword"));
 		cy.openDesk(`/app/project/${savedProject}`);
+		cy.dismissDeskTour();
+		cy.get(".freeze-message-container:visible").should("not.exist");
 		cy.get(discussToggle).click({ scrollBehavior: "center" });
 		cy.get(discuss).find('[data-dinext-raven-action="send"]').should("be.visible");
 		cy.get(discuss).find('[data-dinext-raven-action="create"]').should("be.visible");
@@ -205,6 +207,7 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.get_document_recipients")
 			.as("discussRecipients");
 		cy.openDesk(`/app/project/${savedProject}`);
+		cy.dismissDeskTour();
 		cy.get(discussToggle).then(($toggle) => {
 			$toggle[0].scrollIntoView({ block: "center", behavior: "instant" });
 		});
@@ -253,6 +256,7 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.viewport(1400, 960);
 		cy.login(member, Cypress.env("uiPassword"));
 		cy.openDesk("/app");
+		cy.dismissDeskTour();
 		cy.expandWidget();
 		const panel = ".dinext-raven-widget-search";
 		const rows = ".raven-chat button.raven-channel-list-item";
@@ -302,22 +306,19 @@ describe("Обсуждение документа и сообщения в ви�
 		checkSendIcon();
 		setDeskTheme("dark");
 		checkSendIcon();
-		cy.window().then((win) => {
-			// Keep the unrelated Desk tour from covering the send button when it redraws.
-			win.frappe.ui.currentTourInstance?.driver?.reset(true);
-			const style = win.document.createElement("style");
-			style.textContent = "#driver-page-overlay, .driver-popover { display: none !important; }";
-			win.document.head.append(style);
-		});
+		cy.dismissDeskTour();
 		cy.intercept("POST", "**/api/method/raven.api.raven_message.send_message").as("sendReply");
 		cy.get(".raven-chat-input textarea").type(reply);
 		cy.get(SEND_BUTTON).click();
 		cy.wait("@sendReply").its("response.statusCode").should("eq", 200);
-		cy.contains(".raven-tiptap-renderer", reply).should("be.visible");
 		cy.get("@deskWarnings").then((warnings) => {
 			const messages = warnings.getCalls().map((call) => call.args.join(" "));
 			expect(messages.some((message) => /duplicate extension names/i.test(message))).to.be
 				.false;
 		});
+		cy.reload();
+		cy.dismissDeskTour();
+		cy.openWidgetChannel(channel);
+		cy.contains(".raven-chat-view-container", reply).should("be.visible");
 	});
 });

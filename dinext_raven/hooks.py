@@ -32,7 +32,7 @@ extend_bootinfo = "dinext_raven.build.extend_bootinfo"
 app_include_css = "/assets/dinext_raven/css/dinext_raven.css?v=activity-discuss-2"
 app_include_js = [
 	"/assets/dinext_raven/js/dinext_raven_widget.js?v=desk-widget-search-1",
-	"/assets/dinext_raven/js/dinext_raven_discuss.js?v=activity-discuss-2",
+	"/assets/dinext_raven/js/dinext_raven_discuss.js?v=activity-discuss-3",
 ]
 
 # include js, css files in header of web template

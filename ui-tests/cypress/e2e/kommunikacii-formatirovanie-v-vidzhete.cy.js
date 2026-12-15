@@ -255,8 +255,9 @@ describe("Обсуждение документа и сообщения в ви�
 	it("фильтрует чаты с клавиатуры и сохраняет управление после сужения окна", () => {
 		cy.viewport(1400, 960);
 		cy.login(member, Cypress.env("uiPassword"));
-		cy.openDesk("/app");
+		cy.openDesk(`/app/project/${encodeURIComponent(savedProject)}`);
 		cy.dismissDeskTour();
+		cy.get(".freeze-message-container:visible").should("not.exist");
 		cy.expandWidget();
 		const panel = ".dinext-raven-widget-search";
 		const rows = ".raven-chat button.raven-channel-list-item";
@@ -264,6 +265,7 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.get(panel + " button").focus();
 		cy.realPress("Enter");
 		cy.get(panel + " input").should("be.focused").type(channel);
+		cy.get(panel + " input").should("have.value", channel);
 		cy.get(rows + ":visible").should("have.length", 1).and("contain", channel);
 		cy.get(panel + " input").clear().type(`missing-${suffix}`);
 		cy.get(rows + ":visible").should("not.exist");

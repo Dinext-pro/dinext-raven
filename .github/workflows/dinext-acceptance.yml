@@ -86,7 +86,7 @@ jobs:
           echo "bench serve did not open /login" >&2
           cat "$RUNNER_TEMP/bench-serve.log" >&2 || true
           exit 1
-      - name: Run Desk widget Cypress scenarios
+      - name: Run Desk discussion and widget Cypress scenarios
         working-directory: ui-tests
         env:
           CYPRESS_BASE_URL: http://ci.test:8000
@@ -99,16 +99,16 @@ jobs:
           npm install --no-save --no-package-lock mocha-junit-reporter@2.2.1
           mkdir -p results
           npx cypress run --browser electron \
-            --spec cypress/e2e/kommunikacii-vidzhet-desk.cy.js \
+            --spec "cypress/e2e/kommunikacii-vidzhet-desk.cy.js,cypress/e2e/kommunikacii-formatirovanie-v-vidzhete.cy.js" \
             --reporter mocha-junit-reporter \
-            --reporter-options "mochaFile=results/widget.xml,toConsole=true" \
+            --reporter-options "mochaFile=results/desk-[hash].xml,toConsole=true" \
             --config pageLoadTimeout=120000
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: cypress-acceptance
           path: |
-            ui-tests/results/widget.xml
+            ui-tests/results/desk-*.xml
             ui-tests/cypress/screenshots/**
           if-no-files-found: ignore
           retention-days: 14

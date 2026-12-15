@@ -8,3 +8,4 @@ __pycache__
 ui-tests/node_modules
 ui-tests/cypress/screenshots
 ui-tests/cypress/videos
+/dinext_raven/public/dist/raven-desk/

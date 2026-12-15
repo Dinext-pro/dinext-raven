@@ -28,6 +28,22 @@ def resolve_hook(test, hook_name):
 	return getattr(import_module(module_name), function_name)
 
 
+def set_test_locals(test, **values):
+	missing = object()
+	previous = {name: getattr(frappe.local, name, missing) for name in values}
+
+	def restore():
+		for name, value in previous.items():
+			if value is missing:
+				delattr(frappe.local, name)
+			else:
+				setattr(frappe.local, name, value)
+
+	test.addCleanup(restore)
+	for name, value in values.items():
+		setattr(frappe.local, name, value)
+
+
 class TestAppsLauncher(TestCase):
 	def setUp(self):
 		self.tile = {"name": "raven_cloud", "route": "/dashboard", "logo": LEGACY_LOGO}
@@ -35,10 +51,7 @@ class TestAppsLauncher(TestCase):
 		self.db = SimpleNamespace(get_single_value=lambda doctype, field: self.use_website_favicon)
 		self.use_website_favicon = False
 		self.favicon = None
-		for attr, value in (("request", self.request), ("db", self.db)):
-			bound = patch.object(frappe.local, attr, value, create=True)
-			bound.start()
-			self.addCleanup(bound.stop)
+		set_test_locals(self, request=self.request, db=self.db)
 
 	def update_context(self, apps):
 		hook = resolve_hook(self, "update_website_context")
@@ -89,9 +102,7 @@ class TestRavenDeskBundle(TestCase):
 		self.raven_repo = self.root / "raven"
 		self.overlay_public = self.root / "overlay" / "public"
 		self.assets = self.root / "sites" / "assets"
-		sites_path = patch.object(frappe.local, "sites_path", str(self.assets.parent), create=True)
-		sites_path.start()
-		self.addCleanup(sites_path.stop)
+		set_test_locals(self, sites_path=str(self.assets.parent))
 
 		raven_chat = self.raven_repo / "raven" / "public" / "js" / "raven_chat"
 		self.renderer = raven_chat / "components/layout/Chat/MessageRenderer/renderers/TiptapRenderer.jsx"

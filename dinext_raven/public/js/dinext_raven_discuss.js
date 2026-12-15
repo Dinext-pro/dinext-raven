@@ -365,7 +365,7 @@ dinext_raven.recipient_options = function (recipients) {
 		if (counts.get(label) > 1) {
 			label += " · " + row.context;
 		}
-		if (used.has(label)) {
+		while (used.has(label)) {
 			label += " · " + row.name;
 		}
 		used.add(label);
@@ -637,46 +637,38 @@ dinext_raven.show_send_raven_dialog = function (source) {
 	});
 };
 
-dinext_raven.render_activity_discuss = function (frm, can_discuss) {
-	const timeline_actions = frm.timeline?.timeline_actions_wrapper;
-	if (!timeline_actions?.length) {
-		return;
-	}
-
-	const actions = timeline_actions.find(".action-buttons");
-	const existing = actions.children(".dinext-raven-discuss");
-	if (!can_discuss) {
-		existing.find("[data-toggle='dropdown']").dropdown("dispose");
-		existing.remove();
-		return;
-	}
-	if (existing.length) {
-		return;
-	}
-
-	const label = frappe.utils.escape_html(__("Discuss", null, DINEXT_RAVEN_CTX));
-	const group = $(`
-		<div class="inner-group-button dinext-raven-discuss">
+dinext_raven.make_activity_menu = function (label, class_name) {
+	const escaped_label = frappe.utils.escape_html(label);
+	return $(`
+		<div class="inner-group-button dinext-raven-activity-menu">
 			<button type="button" class="btn btn-xs btn-default" data-toggle="dropdown"
 				aria-haspopup="menu" aria-expanded="false">
-				${label}
+				${escaped_label}
 				${frappe.utils.icon("select", "xs")}
 			</button>
-			<div class="dropdown-menu" role="menu" aria-label="${label}"></div>
+			<div class="dropdown-menu" role="menu" aria-label="${escaped_label}"></div>
 		</div>
-	`);
-	const menu = group.find(".dropdown-menu");
-	const add = (type, label, handler) => {
-		$('<button type="button" class="dropdown-item" role="menuitem"></button>')
-			.text(label)
-			.attr("data-dinext-raven-action", type)
-			.on("click", handler)
-			.appendTo(menu);
-	};
-	add("send", __("Send to chat or channel", null, DINEXT_RAVEN_CTX), () => {
+	`).addClass(class_name);
+};
+
+dinext_raven.add_activity_menu_item = function (group, type, label, handler) {
+	$('<button type="button" class="dropdown-item" role="menuitem"></button>')
+		.text(label)
+		.attr("data-dinext-raven-action", type)
+		.on("click", handler)
+		.appendTo(group.children(".dropdown-menu"));
+};
+
+dinext_raven.render_activity_discuss = function (frm, actions) {
+	if (actions.children(".dinext-raven-discuss").length) {
+		return;
+	}
+
+	const group = dinext_raven.make_activity_menu(__("Discuss", null, DINEXT_RAVEN_CTX), "dinext-raven-discuss");
+	dinext_raven.add_activity_menu_item(group, "send", __("Send to chat or channel", null, DINEXT_RAVEN_CTX), () => {
 		dinext_raven.trigger_send_raven(frm);
 	});
-	add("create", __("Create channel", null, DINEXT_RAVEN_CTX), () => {
+	dinext_raven.add_activity_menu_item(group, "create", __("Create channel", null, DINEXT_RAVEN_CTX), () => {
 		dinext_raven.show_create_channel_dialog(frm, (channel) => {
 			dinext_raven.render_discuss(frm);
 			dinext_raven.open_created_channel(channel);
@@ -685,35 +677,59 @@ dinext_raven.render_activity_discuss = function (frm, can_discuss) {
 
 	actions.prepend(group);
 	group.children("button").dropdown({ boundary: "viewport" });
-	timeline_actions.show();
+};
+
+dinext_raven.render_linked_channels = function (actions, channels) {
+	if (channels.length === 1) {
+		const channel = channels[0];
+		const title = __("Open channel {0}", [channel.channel_name || channel.name], DINEXT_RAVEN_CTX);
+		const button = $('<button type="button" class="btn btn-xs btn-default dinext-raven-open-channel dinext-raven-channel-controls"></button>')
+			.attr({ title, "aria-label": title, "data-dinext-raven-action": "open" })
+			.append(frappe.utils.icon("small-message", "xs"))
+			.on("click", () => dinext_raven.open_channel(channel));
+		actions.prepend(button);
+	} else if (channels.length > 1) {
+		const group = dinext_raven.make_activity_menu(
+			__("Channels", null, DINEXT_RAVEN_CTX), "dinext-raven-channel-controls dinext-raven-channels"
+		);
+		channels.forEach((channel) => {
+			dinext_raven.add_activity_menu_item(group, "open", channel.channel_name || channel.name, () => {
+				dinext_raven.open_channel(channel);
+			});
+		});
+		actions.prepend(group);
+		group.children("button").dropdown({ boundary: "viewport" });
+	}
 };
 
 dinext_raven.render_discuss = function (frm) {
-	const marker = "dinext-raven-form-action";
-	const page = frm.page;
 	const docname = frm.docname;
 	const generation = frm.dinext_raven_actions_generation = (frm.dinext_raven_actions_generation || 0) + 1;
-	page.actions.find("a." + marker).parent().remove();
-	const can_discuss = dinext_raven.can_discuss(frm);
-	dinext_raven.render_activity_discuss(frm, can_discuss);
-	if (!can_discuss) {
+	const timeline_actions = frm.timeline?.timeline_actions_wrapper;
+	if (!timeline_actions?.length) {
 		return;
 	}
+
+	const actions = timeline_actions.find(".action-buttons");
+	const linked = actions.children(".dinext-raven-channel-controls");
+	linked.children("[data-toggle='dropdown']").dropdown("dispose");
+	linked.remove();
+	if (!dinext_raven.can_discuss(frm)) {
+		const discuss = actions.children(".dinext-raven-discuss");
+		discuss.children("[data-toggle='dropdown']").dropdown("dispose");
+		discuss.remove();
+		return;
+	}
+
+	dinext_raven.render_activity_discuss(frm, actions);
+	timeline_actions.show();
 	frappe.xcall("dinext_raven.document_channels.api.get_document_channels", {
 		doctype: frm.doctype, name: docname,
 	}).then((channels) => {
 		if (frm.docname !== docname || frm.dinext_raven_actions_generation !== generation) {
 			return;
 		}
-		channels.forEach((channel) => {
-			const title = frappe.utils.escape_html(channel.channel_name || channel.name);
-			page
-				.add_action_item(__("Open channel {0}", [title], DINEXT_RAVEN_CTX), () => {
-					dinext_raven.open_channel(channel);
-				})
-				.addClass(marker)
-				.attr("data-dinext-raven-action", "open");
-		});
+		dinext_raven.render_linked_channels(actions, channels);
 	});
 };
 

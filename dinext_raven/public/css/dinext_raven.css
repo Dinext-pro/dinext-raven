@@ -22,12 +22,12 @@
 	overflow: visible;
 }
 
-.dinext-raven-discuss .dropdown-menu {
+.dinext-raven-activity-menu .dropdown-menu {
 	width: max-content;
 	max-width: calc(100vw - 2 * var(--padding-md));
 }
 
-.dinext-raven-discuss .dropdown-item {
+.dinext-raven-activity-menu .dropdown-item {
 	white-space: normal;
 }
 

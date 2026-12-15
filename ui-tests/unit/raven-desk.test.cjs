@@ -42,6 +42,17 @@ test("duplicate employee display names use peer identity and unsafe text is esca
 	assert.ok(opts[0].label.includes("alex1@example.test"));
 	assert.ok(!opts[0].label.includes("<Alex>"));
 });
+test("recipient labels stay unique when an ID suffix matches an existing label", () => {
+	const rows = [
+		{ name: "channel_1", label: "team", kind: "Channel", context: "North · Employee" },
+		{ name: "channel_2", label: "team", kind: "Channel", context: "North · Employee · dm7abc" },
+		{ name: "dm7abc", label: "team · Channel · North", kind: "User", context: "Alex" },
+	];
+	const options = loadDesk().recipient_options(rows);
+	assert.deepEqual(Array.from(options, ({ value }) => value), rows.map(({ name }) => name));
+	assert.equal(new Set(options.map(({ label }) => label)).size, rows.length);
+});
+
 test("the draggable widget clamps its right edge to the layout viewport including its scrollbar", () => {
 	const ui = loadDesk();
 	assert.equal(ui.widget_max_left({getBoundingClientRect:()=>({width:320})}), 25);

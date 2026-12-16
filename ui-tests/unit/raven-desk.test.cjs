@@ -63,3 +63,24 @@ test("channel help describes the native visibility of each channel type", () => 
 	assert.equal(new Set(descriptions).size,3);
 	assert.ok(descriptions.every(Boolean));
 });
+
+test("the widget does not click a channel when the label matches several rows", async () => {
+	const ui = loadDesk();
+	let clicks = 0;
+	const row = () => ({
+		querySelector: () => ({ textContent: "discussion" }),
+		click: () => { clicks++; },
+	});
+	const rows = [row(), row()];
+	ui.widget_container = () => ({
+		querySelectorAll: () => rows,
+		getAttribute: () => "true",
+	});
+	ui.current_widget_channel = () => "";
+	ui.widget_has_chat_view = () => false;
+	await assert.rejects(
+		ui.open_channel_in_widget({ name: "project-team-discussion", channel_name: "discussion" }),
+		/ambiguous channel/
+	);
+	assert.equal(clicks, 0);
+});

@@ -269,17 +269,29 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.get(rows + ":visible").should("have.length", 1).and("contain", channel);
 		cy.get(panel + " input").clear().type(`missing-${suffix}`);
 		cy.get(rows + ":visible").should("not.exist");
-		cy.get(panel + " [role='status']").should("be.visible");
+		// The status is visual and announced, but its overlay deliberately ignores pointer events.
+		cy.get(panel + " [role='status']").should(([$status]) => {
+			const win = $status.ownerDocument.defaultView;
+			const style = win.getComputedStyle($status);
+			expect($status.hidden).to.equal(false);
+			expect(style.display).not.to.equal("none");
+			expect(style.visibility).to.equal("visible");
+			expect($status.getBoundingClientRect().height).to.be.greaterThan(0);
+			expect($status.textContent).to.equal(win.__("No matching chats", null, "Dinext.Raven"));
+		});
 		cy.realPress("Escape");
 		cy.get(panel + " button").should("be.focused").and("have.attr", "aria-expanded", "false");
 		cy.contains(rows, channel).click();
 		cy.get(".raven-chat-view-container").should("be.visible");
 		for (const width of [1440, 1280, 768, 390, 360]) {
 			cy.viewport(width, 800);
-			cy.get(".raven-chat-input button:visible, .raven-header .back-button:visible").each(($button) => {
-				const rect = $button[0].getBoundingClientRect();
-				expect(rect.left).to.be.gte(0);
-				expect(rect.right).to.be.lte($button[0].ownerDocument.documentElement.clientWidth + 1);
+			cy.get(".raven-chat-input button:visible, .raven-header .back-button:visible").should(($buttons) => {
+				expect($buttons).to.have.length.at.least(2);
+				for (const button of $buttons) {
+					const rect = button.getBoundingClientRect();
+					expect(rect.left).to.be.gte(0);
+					expect(rect.right).to.be.lte(button.ownerDocument.documentElement.clientWidth + 1);
+				}
 			});
 		}
 	});

@@ -49,10 +49,11 @@ describe("Обсуждение документа и сообщения в ви�
 	const channel = `cypress-formatting-${suffix}`;
 	const reply = `Cypress reply ${suffix}`;
 	const workspaceTitle = `Рабочая группа QA ${suffix}`;
-	const selectedChannelTitle = `Cypress selected ${suffix}`;
+	const workspaceChannelTitle = `Cypress selection ${suffix}`;
 	let fixtureStarted = false;
 	let restoreRavenOnDesk = false;
 	let savedProject;
+	let todo;
 	let channelId;
 	let defaultWorkspace;
 	let workspaceId;
@@ -146,6 +147,21 @@ describe("Обсуждение документа и сообщения в ви�
 				send_silently: true,
 			});
 		});
+		cy.then(() =>
+			cy.call("frappe.client.insert", {
+				doc: {
+					doctype: "ToDo",
+					description: `Cypress Raven discussion ${suffix}`,
+					allocated_to: member,
+					assigned_by: member,
+					reference_type: "Project",
+					reference_name: savedProject,
+				},
+			})
+		).then(({ name }) => {
+			todo = name;
+			return cy.createDocumentChannel({ doctype: "ToDo", name, channelName: workspaceChannelTitle });
+		});
 	});
 
 	after(() => {
@@ -167,6 +183,15 @@ describe("Обсуждение документа и сообщения в ви�
 				doctype: "Raven Settings",
 				name: "Raven Settings",
 				fieldname: { show_raven_on_desk: 0 },
+			});
+		}
+		if (todo) {
+			cleanup.names("Raven Channel", {
+				linked_doctype: "ToDo",
+				linked_document: todo,
+			}).then((channels) => {
+				cleanup.remove("Raven Channel", channels);
+				cleanup.remove("ToDo", [todo]);
 			});
 		}
 		cleanup.names("Project", { project_name: projectTitle }).then((projects) => {
@@ -212,17 +237,15 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.get(`${activity} .dinext-raven-open-channel`).should("be.visible");
 	});
 
-	it("на ширине 390 px открывает оба диалога и создаёт канал в выбранном пространстве", () => {
-		const workspace = ".modal.show [data-fieldname='workspace'] select";
-		let created;
+	it("на ширине 390 px позволяет открыть оба диалога клавиатурой", () => {
 		cy.login(member, Cypress.env("uiPassword"));
 		cy.viewport(390, 844);
 		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.get_document_recipients")
 			.as("discussRecipients");
-		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.create_document_channel")
-			.as("createChannel");
 		cy.openDesk(`/app/project/${savedProject}`);
 		cy.dismissDeskTour();
+		cy.window().then((win) => win.frappe.after_ajax());
+		cy.get(".freeze-message-container:visible").should("not.exist");
 		cy.get(discussToggle).then(($toggle) => {
 			$toggle[0].scrollIntoView({ block: "center", behavior: "instant" });
 		});
@@ -264,7 +287,30 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.realPress("ArrowDown");
 		cy.focused().should("have.attr", "data-dinext-raven-action", "create");
 		cy.realPress("Enter");
-		cy.get(".modal.show [data-fieldname='channel_name'] input").should("be.visible").clear().type(selectedChannelTitle);
+		cy.get(".modal.show [data-fieldname='channel_name']").should("be.visible");
+	});
+
+	it("на ширине 390 px выбирает пространство клавиатурой и открывает сохранённый канал", () => {
+		const workspace = ".modal.show [data-fieldname='workspace'] select";
+		let created;
+		cy.login(member, Cypress.env("uiPassword"));
+		cy.viewport(390, 844);
+		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.create_document_channel")
+			.as("createChannel");
+		cy.openDesk(`/app/todo/${encodeURIComponent(todo)}`);
+		cy.dismissDeskTour();
+		cy.window().then((win) => win.frappe.after_ajax());
+		cy.get(".freeze-message-container:visible").should("not.exist");
+		cy.get(discussToggle).then(([$toggle]) => {
+			$toggle.scrollIntoView({ block: "center", behavior: "instant" });
+		});
+		cy.get(discussToggle).focus();
+		cy.realPress("Enter");
+		cy.realPress("ArrowDown");
+		cy.realPress("ArrowDown");
+		cy.focused().should("have.attr", "data-dinext-raven-action", "create");
+		cy.realPress("Enter");
+		cy.get(".modal.show [data-fieldname='channel_name'] input").should("be.visible").clear().type(workspaceChannelTitle);
 		cy.get(workspace).should("be.visible").and("have.value", defaultWorkspace).focus().then(([$select]) => {
 			const selectedIndex = [...$select.options].findIndex(({ value }) => value === workspaceId);
 			expect(selectedIndex, "workspace is offered").to.be.greaterThan(-1);
@@ -283,6 +329,7 @@ describe("Обсуждение документа и сообщения в ви�
 			expect(response.statusCode).to.equal(200);
 			created = response.body.message;
 			expect(created.workspace).to.equal(workspaceId);
+			expect(created.channel_name).to.equal(workspaceChannelTitle.toLowerCase().replaceAll(" ", "-"));
 			expect(created.route).to.equal(
 				`/raven/${encodeURIComponent(workspaceId)}/${encodeURIComponent(created.name)}`
 			);
@@ -297,7 +344,8 @@ describe("Обсуждение документа и сообщения в ви�
 		const channels = `${activity} .dinext-raven-channels`;
 		cy.get(`${channels} > button`).click({ scrollBehavior: "center" });
 		cy.then(() => {
-			cy.contains(`${channels} .dropdown-item`, created.channel_name).click({ scrollBehavior: "center" });
+			const label = `${created.channel_name} · ${created.workspace}`;
+			cy.contains(`${channels} .dropdown-item`, label).click({ scrollBehavior: "center" });
 		});
 		cy.get("@reopenedChannelTab").should((open) => expect(open).to.have.been.calledWith(created.route));
 	});

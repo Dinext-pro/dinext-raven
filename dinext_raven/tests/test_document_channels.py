@@ -171,6 +171,34 @@ class TestDinextRavenDocumentChannels(FrappeTestCase):
 			frappe.db.exists("Raven Channel Member", {"channel_id": channel, "user_id": second})
 		)
 
+	def test_workspace_names_with_the_same_channel_prefix_get_unique_channel_ids(self):
+		title = f"Project Team {random_string(6)}"
+		first = self._make_workspace(workspace_name=title)
+		second = self._make_workspace(workspace_name=title.replace(" ", "-"))
+		doc = self._make_workspace_test_file()
+
+		original = create_document_channel("File", doc.name, channel_name="Discussion", workspace=first.name)
+		other = create_document_channel("File", doc.name, channel_name="Discussion", workspace=second.name)
+
+		self.assertNotEqual(original["name"], other["name"])
+		self.assertEqual(other["workspace"], second.name)
+		self.assertEqual(other["channel_name"], "discussion-2")
+
+	def test_sync_respects_membership_after_a_channel_moves_to_a_closed_workspace(self):
+		ensure_chat_workspace()
+		first = self._make_user("project-member")
+		outsider = self._make_user("project-outsider")
+		destination = self._make_workspace(type="Private")
+		doc = self._make_workspace_test_file()
+		channel = create_linked_channel("File", doc.name, is_synced=1, members=[first])
+		frappe.db.set_value("Raven Channel", channel, "workspace", destination.name)
+
+		sync_channel_members(channel, [first, outsider])
+
+		self.assertTrue(frappe.db.exists("Raven Channel Member", {"channel_id": channel, "user_id": first}))
+		self.assertFalse(frappe.db.exists("Raven Workspace Member", {"workspace": destination.name, "user": outsider}))
+		self.assertFalse(frappe.db.exists("Raven Channel Member", {"channel_id": channel, "user_id": outsider}))
+
 	def test_get_document_channels_rejects_denylisted_doctype(self):
 		if frappe.db.exists("Version"):
 			with self.assertRaises(frappe.ValidationError):

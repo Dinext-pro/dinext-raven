@@ -96,20 +96,11 @@ dinext_raven.current_widget_channel = function () {
 	return (content && content.getAttribute("data-channel")) || "";
 };
 
-dinext_raven.find_channel_list_item = function (root, channel) {
-	if (!root || !channel) {
-		return null;
-	}
-	const items = root.querySelectorAll(".raven-channel-list-item");
-	let match = null;
-	items.forEach(function (item) {
-		const label = item.querySelector(".raven-channel-list-item__name");
-		const text = label ? label.textContent.trim() : "";
-		if (text && (text === channel.channel_name || text === channel.name)) {
-			match = item;
-		}
+dinext_raven.find_channel_list_items = function (root, channel) {
+	return Array.from(root.querySelectorAll(".raven-channel-list-item")).filter((item) => {
+		const label = item.querySelector(".raven-channel-list-item__name")?.textContent.trim();
+		return label && (label === channel.channel_name || label === channel.name);
 	});
-	return match;
 };
 
 dinext_raven.next_widget_open_action = function (state) {
@@ -239,6 +230,10 @@ dinext_raven.open_channel = function (channel) {
 		return;
 	}
 	dinext_raven.open_channel_in_widget(channel).catch(function (err) {
+		if (err?.message === "ambiguous channel") {
+			dinext_raven.open_channel_in_new_window(channel);
+			return;
+		}
 		if (err && err.message === "cancelled") {
 			return;
 		}
@@ -302,7 +297,12 @@ dinext_raven.open_channel_in_widget = function (channel) {
 			const waited_for_view =
 				matched_without_view_since != null &&
 				Date.now() - matched_without_view_since >= dinext_raven.WIDGET_CHAT_VIEW_WAIT_MS;
-			const match = dinext_raven.find_channel_list_item(root, channel);
+			const matches = dinext_raven.find_channel_list_items(root, channel);
+			if (matches.length > 1 && current !== channel.name) {
+				reject(new Error("ambiguous channel"));
+				return;
+			}
+			const [match] = matches;
 			const action = dinext_raven.next_widget_open_action({
 				open: root.getAttribute("data-open-state") === "true",
 				current: current,
@@ -740,8 +740,11 @@ dinext_raven.render_linked_channels = function (actions, channels) {
 		const group = dinext_raven.make_activity_menu(
 			__("Channels", null, DINEXT_RAVEN_CTX), "dinext-raven-channel-controls dinext-raven-channels"
 		);
+		const show_workspace = new Set(channels.map((channel) => channel.workspace)).size > 1;
 		channels.forEach((channel) => {
-			dinext_raven.add_activity_menu_item(group, "open", channel.channel_name || channel.name, () => {
+			const name = channel.channel_name || channel.name;
+			const label = show_workspace && channel.workspace ? `${name} · ${channel.workspace}` : name;
+			dinext_raven.add_activity_menu_item(group, "open", label, () => {
 				dinext_raven.open_channel(channel);
 			});
 		});

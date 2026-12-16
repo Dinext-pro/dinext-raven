@@ -108,6 +108,33 @@ def get_document_channels(doctype: str, name: str) -> list[dict]:
 
 
 @frappe.whitelist()
+def get_document_recipients(doctype: str, name: str) -> list[dict]:
+	"""Resolve each channel by ID, using Raven's current-user channel and user directories."""
+	from raven.api.raven_channel import get_all_channels
+
+	_assert_can_discuss(doctype, name)
+	directory = get_all_channels(hide_archived=True)
+	recipients = [
+		{"name": row["name"], "label": row["channel_name"], "kind": "Channel", "context": row["workspace"]}
+		for row in directory["channels"]
+	]
+	if directory["dm_channels"]:
+		# Use the installed directory handler, including site-specific agent visibility.
+		method = frappe.override_whitelisted_method("raven.api.raven_users.get_list")
+		profiles = {p["name"]: p for p in frappe.get_attr(method)() if p["enabled"]}
+		for channel in directory["dm_channels"]:
+			profile = profiles.get(channel["peer_user_id"])
+			if profile:
+				recipients.append({
+					"name": channel["name"],
+					"label": profile["full_name"] or profile["name"],
+					"kind": profile["type"],
+					"context": profile["name"],
+				})
+	return recipients
+
+
+@frappe.whitelist()
 def get_invite_candidates(doctype: str, name: str) -> list[dict]:
 	_assert_can_discuss(doctype, name)
 	users = set(get_assignees(doctype, name)) | set(get_share_users(doctype, name))

@@ -39,6 +39,7 @@ describe("Виджет чата на Desk", () => {
 		cy.setRavenOnDesk(true);
 	});
 
+
 	it("держит свёрнутую полосу без лишнего scroll и раскрывает список", () => {
 		cy.openDesk("/app");
 		cy.get(".raven-chat", { timeout: 20000 }).should("be.visible");
@@ -188,7 +189,7 @@ function widgetBox($chat) {
 		right: rect.right,
 		bottom: rect.bottom,
 		width: rect.width,
-		viewWidth: view.innerWidth,
+		viewWidth: view.document.documentElement.clientWidth,
 		viewHeight: view.innerHeight,
 	};
 }
@@ -201,24 +202,23 @@ function resetWidgetLeft() {
 	});
 	cy.reload();
 	cy.get(".raven-chat", { timeout: 20000 }).should("be.visible");
+	cy.dismissDeskTour();
 	cy.get('.raven-container[data-open-state="false"]').should("exist");
 }
 
 function dragWidgetToRightEdge() {
-	function step(left) {
-		if (left <= 0) {
-			return;
-		}
-		cy.get(".raven-chat").then(($chat) => {
-			const box = widgetBox($chat);
-			if (box.viewWidth - box.right <= 2) {
-				return;
-			}
-			dragWidgetHeader(40);
-			step(left - 1);
-		});
-	}
-	step(30);
+	cy.get(".raven-header").then(([$header]) => {
+		const doc = $header.ownerDocument;
+		const win = doc.defaultView;
+		const box = $header.getBoundingClientRect();
+		const start = { bubbles: true, pointerType: "mouse", pointerId: 10, button: 0,
+			clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+		const beyondEdge = { ...start, clientX: doc.documentElement.clientWidth + box.width };
+
+		$header.dispatchEvent(new win.PointerEvent("pointerdown", { ...start, buttons: 1 }));
+		doc.dispatchEvent(new win.PointerEvent("pointermove", { ...beyondEdge, buttons: 1 }));
+		doc.dispatchEvent(new win.PointerEvent("pointerup", { ...beyondEdge, buttons: 0 }));
+	});
 }
 
 function dragWidgetHeader(dx) {

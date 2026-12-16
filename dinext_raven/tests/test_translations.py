@@ -22,6 +22,10 @@ class TestDinextRavenTranslations(FrappeTestCase):
 			"Raven widget is not available",
 			"Could not open the channel in the Raven widget",
 			"Search",
+			"Search chats",
+			"No matching chats",
+			"Channel or person",
+			"Open channel {0}",
 		):
 			self.assertIn(source, by_source)
 			self.assertTrue(by_source[source]["Перевод"])

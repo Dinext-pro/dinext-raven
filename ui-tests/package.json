@@ -2,7 +2,8 @@
   "name": "dinext-raven-ui-tests",
   "private": true,
   "scripts": {
-    "cypress:run": "cypress run"
+    "cypress:run": "cypress run",
+    "test:unit": "node --test unit/*.test.cjs"
   },
   "devDependencies": {
     "cypress": "13.17.0",

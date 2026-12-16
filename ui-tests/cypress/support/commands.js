@@ -140,6 +140,17 @@ Cypress.Commands.add("openWidgetChannel", (channelName) => {
 	cy.get(".raven-channel-header-name").should("contain", channelName);
 });
 
+Cypress.Commands.add("dismissDeskTour", () => {
+	cy.window().then((win) => {
+		win.frappe.ui.currentTourInstance?.driver?.reset(true);
+		if (win.document.getElementById("raven-cypress-dismiss-tour")) return;
+		const style = win.document.createElement("style");
+		style.id = "raven-cypress-dismiss-tour";
+		style.textContent = "#driver-page-overlay, .driver-popover { display: none !important; }";
+		win.document.head.append(style);
+	});
+});
+
 Cypress.Commands.add("switchDeskTheme", (mode) => {
 	cy.window().then((win) => {
 		if (win.Mousetrap) {

@@ -48,10 +48,14 @@ describe("Обсуждение документа и сообщения в ви�
 	const projectTitle = `Cypress Raven formatting project ${suffix}`;
 	const channel = `cypress-formatting-${suffix}`;
 	const reply = `Cypress reply ${suffix}`;
+	const workspaceTitle = `Рабочая группа QA ${suffix}`;
+	const selectedChannelTitle = `Cypress selected ${suffix}`;
 	let fixtureStarted = false;
 	let restoreRavenOnDesk = false;
 	let savedProject;
 	let channelId;
+	let defaultWorkspace;
+	let workspaceId;
 	let memberSignedIn = false;
 
 	before(() => {
@@ -122,14 +126,20 @@ describe("Обсуждение документа и сообщения в ви�
 					user: member,
 				});
 			});
+		cy.call("frappe.client.insert", {
+			doc: { doctype: "Raven Workspace", workspace_name: workspaceTitle, type: "Public" },
+		}).then(({ name }) => {
+			workspaceId = name;
+		});
 		cy.login(member, password).then(() => {
 			memberSignedIn = true;
 		});
 		cy.openDesk();
 		cy.then(() =>
 			cy.createDocumentChannel({ doctype: "Project", name: savedProject, channelName: channel })
-		).then(({ name }) => {
+		).then(({ name, workspace }) => {
 			channelId = name;
+			defaultWorkspace = workspace;
 			return cy.call("raven.api.raven_message.send_message", {
 				channel_id: name,
 				text: `<p><a href="${FORMATTED_LINK}">Cypress link</a> <u>Cypress underline</u></p>`,
@@ -183,6 +193,7 @@ describe("Обсуждение документа и сообщения в ви�
 				cleanup.remove("Raven User", profiles);
 			});
 		});
+		if (workspaceId) cleanup.remove("Raven Workspace", [workspaceId]);
 		cleanup.names("User", { name: member }).then((users) => cleanup.remove("User", users));
 		cleanup.check();
 	});
@@ -201,11 +212,15 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.get(`${activity} .dinext-raven-open-channel`).should("be.visible");
 	});
 
-	it("на ширине 390 px позволяет открыть оба диалога клавиатурой", () => {
+	it("на ширине 390 px открывает оба диалога и создаёт канал в выбранном пространстве", () => {
+		const workspace = ".modal.show [data-fieldname='workspace'] select";
+		let created;
 		cy.login(member, Cypress.env("uiPassword"));
 		cy.viewport(390, 844);
 		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.get_document_recipients")
 			.as("discussRecipients");
+		cy.intercept("POST", "**/api/method/dinext_raven.document_channels.api.create_document_channel")
+			.as("createChannel");
 		cy.openDesk(`/app/project/${savedProject}`);
 		cy.dismissDeskTour();
 		cy.get(discussToggle).then(($toggle) => {
@@ -249,7 +264,42 @@ describe("Обсуждение документа и сообщения в ви�
 		cy.realPress("ArrowDown");
 		cy.focused().should("have.attr", "data-dinext-raven-action", "create");
 		cy.realPress("Enter");
-		cy.get(".modal.show [data-fieldname='channel_name']").should("be.visible");
+		cy.get(".modal.show [data-fieldname='channel_name'] input").should("be.visible").clear().type(selectedChannelTitle);
+		cy.get(workspace).should("be.visible").and("have.value", defaultWorkspace).focus().then(([$select]) => {
+			const selectedIndex = [...$select.options].findIndex(({ value }) => value === workspaceId);
+			expect(selectedIndex, "workspace is offered").to.be.greaterThan(-1);
+			const steps = selectedIndex - $select.selectedIndex;
+			expect(steps, "choose a different workspace").not.to.equal(0);
+			const key = steps < 0 ? "ArrowUp" : "ArrowDown";
+			for (let index = 0; index < Math.abs(steps); index++) cy.realPress(key);
+		});
+		cy.get(workspace).should("have.value", workspaceId);
+		cy.window().then((win) => {
+			cy.stub(win, "open").returns({}).as("createdChannelTab");
+		});
+		cy.get(".modal.show .btn-primary").should("be.enabled").focus();
+		cy.realPress("Enter");
+		cy.wait("@createChannel").then(({ response }) => {
+			expect(response.statusCode).to.equal(200);
+			created = response.body.message;
+			expect(created.workspace).to.equal(workspaceId);
+			expect(created.route).to.equal(
+				`/raven/${encodeURIComponent(workspaceId)}/${encodeURIComponent(created.name)}`
+			);
+		});
+		cy.get("@createdChannelTab").should((open) => expect(open).to.have.been.calledWith(created.route));
+
+		cy.reload();
+		cy.dismissDeskTour();
+		cy.window().then((win) => {
+			cy.stub(win, "open").returns({}).as("reopenedChannelTab");
+		});
+		const channels = `${activity} .dinext-raven-channels`;
+		cy.get(`${channels} > button`).click({ scrollBehavior: "center" });
+		cy.then(() => {
+			cy.contains(`${channels} .dropdown-item`, created.channel_name).click({ scrollBehavior: "center" });
+		});
+		cy.get("@reopenedChannelTab").should((open) => expect(open).to.have.been.calledWith(created.route));
 	});
 
 	it("фильтрует чаты с клавиатуры и сохраняет управление после сужения окна", () => {

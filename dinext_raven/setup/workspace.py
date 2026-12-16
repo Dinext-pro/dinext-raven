@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import frappe
 from frappe import _
 
@@ -140,9 +142,29 @@ def register_settings_hub_card() -> None:
 	)
 
 
+def get_chat_workspaces() -> list:
+	return frappe.get_all(
+		"Raven Workspace",
+		fields=["name", "workspace_name", "type", "can_only_join_via_invite", "only_admins_can_create_channels"],
+		order_by="workspace_name asc",
+	)
+
+
+def allows_public_join(workspace) -> bool:
+	return workspace.type == "Public" and not workspace.can_only_join_via_invite
+
+
+def get_standard_chat_workspace(names: Collection[str]) -> str | None:
+	return next((name for name in (CHAT_WORKSPACE, VENDOR_CHAT_WORKSPACE) if name in names), None)
+
+
 def get_chat_workspace() -> str:
-	if frappe.db.exists("Raven Workspace", CHAT_WORKSPACE):
-		return CHAT_WORKSPACE
-	if frappe.db.exists("Raven Workspace", VENDOR_CHAT_WORKSPACE):
-		return VENDOR_CHAT_WORKSPACE
-	frappe.throw(_("Chat workspace Dinext is not available", context=TRANSLATION_CONTEXT))
+	workspaces = get_chat_workspaces()
+	standard = get_standard_chat_workspace({workspace.name for workspace in workspaces})
+	if standard:
+		return standard
+	if len(workspaces) == 1:
+		workspace = workspaces[0]
+		if allows_public_join(workspace) and not workspace.only_admins_can_create_channels:
+			return workspace.name
+	frappe.throw(_("No Raven workspace is available for automatic document channels.", context=TRANSLATION_CONTEXT))

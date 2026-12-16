@@ -207,7 +207,7 @@ dinext_raven.channel_route = function (channel) {
 		return "";
 	}
 	const workspace = (channel && channel.workspace) || dinext_raven.DEFAULT_CHAT_WORKSPACE;
-	return "/raven/" + workspace + "/" + name;
+	return "/raven/" + encodeURIComponent(workspace) + "/" + encodeURIComponent(name);
 };
 
 dinext_raven.open_channel_in_new_window = function (channel) {
@@ -391,9 +391,9 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 	if (!ctx) {
 		return;
 	}
-	const candidates = frappe.xcall("dinext_raven.document_channels.api.get_invite_candidates", {
-		doctype: ctx.doctype, name: ctx.docname,
-	});
+	const document_args = { doctype: ctx.doctype, name: ctx.docname };
+	let candidates;
+	let default_workspace;
 	const title_field = ctx.meta && ctx.meta.title_field;
 	const dialog = new frappe.ui.Dialog({
 		title: __("Create channel", null, DINEXT_RAVEN_CTX),
@@ -404,6 +404,12 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 				fieldtype: "Data",
 				default: (title_field && ctx.doc[title_field]) || ctx.docname,
 				reqd: 1,
+			},
+			{
+				fieldname: "workspace",
+				label: __("Workspace", null, DINEXT_RAVEN_CTX),
+				fieldtype: "Select",
+				hidden: 1,
 			},
 			{
 				fieldname: "channel_type",
@@ -423,6 +429,7 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 				fieldtype: "MultiSelectPills",
 				description: __("Eligible invitees may receive read access to this document through sharing.", null, DINEXT_RAVEN_CTX),
 				get_data: function (txt) {
+					candidates ||= frappe.xcall("dinext_raven.document_channels.api.get_invite_candidates", document_args);
 					return candidates.then((rows) => {
 						const query = String(txt || "").toLocaleLowerCase();
 						return rows
@@ -438,15 +445,17 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 		],
 		primary_action_label: __("Create", null, DINEXT_RAVEN_CTX),
 		primary_action(values) {
+			if (create_button.prop("disabled")) return;
 			frappe.call({
 				method: "dinext_raven.document_channels.api.create_document_channel",
 				args: {
-					doctype: ctx.doctype,
-					name: ctx.docname,
+					...document_args,
 					channel_name: values.channel_name,
 					channel_type: values.channel_type || "Private",
 					invitees: values.invitees || [],
+					workspace: values.workspace || default_workspace,
 				},
+				btn: create_button,
 				freeze: true,
 				callback: function (created) {
 					dialog.hide();
@@ -461,7 +470,35 @@ dinext_raven.show_create_channel_dialog = function (source, on_created) {
 			});
 		},
 	});
+	const create_button = dialog.get_primary_btn().prop("disabled", true);
 	dialog.show();
+	frappe.xcall("dinext_raven.document_channels.api.get_document_channel_workspaces", document_args)
+		.then(async ({ workspaces, default_workspace: preferred }) => {
+			if (!workspaces.length) {
+				dialog.set_message(
+					__("You do not have a Raven workspace where you can create channels.", null, DINEXT_RAVEN_CTX)
+				);
+				return;
+			}
+			default_workspace = preferred;
+			if (workspaces.length > 1) {
+				const field = dialog.get_field("workspace");
+				field.df.options = [
+					{ value: "", label: __("Select a workspace", null, DINEXT_RAVEN_CTX) },
+					...workspaces.map(({ name, label }) => ({ value: name, label: frappe.utils.escape_html(label) })),
+				];
+				field.df.hidden = 0;
+				field.df.reqd = 1;
+				field.refresh();
+				await dialog.set_value("workspace", preferred || "");
+			}
+			create_button.prop("disabled", false);
+		})
+		.catch(() => {
+			dialog.set_message(
+				__("Could not load Raven workspaces. Reopen the dialog to try again.", null, DINEXT_RAVEN_CTX)
+			);
+		});
 };
 
 dinext_raven.send_document_raven = function (opts) {

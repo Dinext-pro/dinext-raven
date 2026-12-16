@@ -1,6 +1,9 @@
 # Copyright (c) 2026, Dinext and contributors
 # For license information, please see license.txt
 
+from unittest.mock import patch
+from urllib.parse import unquote
+
 import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import random_string
@@ -8,6 +11,7 @@ from frappe.utils import random_string
 from dinext_raven.document_channels.api import (
 	create_document_channel,
 	get_accessible_project_channel,
+	get_document_channel_workspaces,
 	get_document_channels,
 )
 from dinext_raven.document_channels.project import (
@@ -18,6 +22,7 @@ from dinext_raven.document_channels.project import (
 )
 from dinext_raven.document_channels.service import (
 	create_linked_channel,
+	document_channel_workspace_options,
 	get_synced_channel,
 	is_denied_doctype,
 	slugify_channel_name,
@@ -170,6 +175,107 @@ class TestDinextRavenDocumentChannels(FrappeTestCase):
 		if frappe.db.exists("Version"):
 			with self.assertRaises(frappe.ValidationError):
 				get_document_channels("Version", "does-not-matter")
+
+	def test_create_document_channel_uses_only_workspace_without_standard_name(self):
+		workspace = self._make_workspace()
+		doc = self._make_workspace_test_file()
+		get_all = frappe.get_all
+		exists = frappe.db.exists
+
+		def only_test_workspace(doctype, *args, **kwargs):
+			if doctype == "Raven Workspace":
+				kwargs["filters"] = {"name": workspace.name}
+			return get_all(doctype, *args, **kwargs)
+
+		def hide_standard_workspaces(doctype, name=None, *args, **kwargs):
+			if doctype == "Raven Workspace" and name in ("Dinext", "Raven"):
+				return None
+			return exists(doctype, name, *args, **kwargs)
+
+		with (
+			patch.object(frappe, "get_all", side_effect=only_test_workspace),
+			patch.object(frappe.db, "exists", side_effect=hide_standard_workspaces),
+		):
+			payload = create_document_channel("File", doc.name, channel_name="Document discussion")
+			self.assertEqual(get_chat_workspace(), workspace.name)
+
+		self.assertEqual(payload["workspace"], workspace.name)
+		self.assertEqual(frappe.db.get_value("Raven Channel", payload["name"], "linked_document"), doc.name)
+
+	def test_workspace_options_respect_membership_and_workspace_rules(self):
+		user = self._make_user("workspace-chooser")
+		public = self._make_workspace()
+		private = self._make_workspace(type="Private")
+		invite_only = self._make_workspace(can_only_join_via_invite=1)
+		admins_only = self._make_workspace(only_admins_can_create_channels=1)
+		for workspace in (private, admins_only):
+			membership = frappe.new_doc("Raven Workspace Member")
+			membership.workspace = workspace.name
+			membership.user = user
+			membership.is_admin = workspace.name == admins_only.name
+			membership.insert(ignore_permissions=True)
+
+		with patch(
+			"dinext_raven.document_channels.service.get_chat_workspaces",
+			return_value=[public, private, invite_only, admins_only],
+		):
+			options = document_channel_workspace_options(user)
+
+		self.assertEqual(
+			{choice["name"] for choice in options["workspaces"]}, {public.name, private.name, admins_only.name}
+		)
+		self.assertIsNone(options["default_workspace"])
+
+	def test_create_document_channel_persists_selected_workspace_and_members(self):
+		ensure_chat_workspace()
+		workspace = self._make_workspace()
+		doc = self._make_workspace_test_file()
+		assignee = self._make_user("workspace-assignee")
+		doc.db_set("_assign", frappe.as_json([assignee]))
+		options = get_document_channel_workspaces("File", doc.name)
+		self.assertEqual(options["default_workspace"], CHAT_WORKSPACE)
+		self.assertIn(workspace.name, {choice["name"] for choice in options["workspaces"]})
+
+		payload = create_document_channel("File", doc.name, workspace=workspace.name)
+
+		channel = frappe.get_doc("Raven Channel", payload["name"])
+		self.assertEqual(
+			(channel.workspace, channel.linked_doctype, channel.linked_document), (workspace.name, "File", doc.name)
+		)
+		self.assertTrue(frappe.db.exists("Raven Workspace Member", {"workspace": workspace.name, "user": assignee}))
+		self.assertFalse(frappe.db.exists("Raven Workspace Member", {"workspace": CHAT_WORKSPACE, "user": assignee}))
+		self.assertEqual(unquote(payload["route"]), f"/raven/{workspace.name}/{channel.name}")
+		self.assertEqual(get_document_channels("File", doc.name)[0]["route"], payload["route"])
+
+	def test_create_document_channel_needs_a_valid_workspace_before_writing(self):
+		first, second = self._make_workspace(), self._make_workspace()
+		doc = self._make_workspace_test_file()
+
+		with patch("dinext_raven.document_channels.service.get_chat_workspaces", return_value=[]):
+			self.assertEqual(get_document_channel_workspaces("File", doc.name)["workspaces"], [])
+			with self.assertRaises(frappe.ValidationError):
+				create_document_channel("File", doc.name)
+			with self.assertRaises(frappe.PermissionError):
+				create_document_channel("File", doc.name, workspace=first.name)
+
+		with patch("dinext_raven.document_channels.service.get_chat_workspaces", return_value=[first, second]):
+			self.assertIsNone(get_document_channel_workspaces("File", doc.name)["default_workspace"])
+			with self.assertRaises(frappe.ValidationError):
+				create_document_channel("File", doc.name)
+
+		self.assertFalse(frappe.db.exists("Raven Channel", {"linked_doctype": "File", "linked_document": doc.name}))
+
+	def test_create_in_closed_workspace_does_not_add_nonmembers(self):
+		workspace = self._make_workspace(type="Private")
+		doc = self._make_workspace_test_file()
+		assignee = self._make_user("outside-workspace")
+		doc.db_set("_assign", frappe.as_json([assignee]))
+
+		payload = create_document_channel("File", doc.name, workspace=workspace.name)
+
+		self.assertFalse(frappe.db.exists("Raven Workspace Member", {"workspace": workspace.name, "user": assignee}))
+		self.assertFalse(frappe.db.exists("Raven Channel Member", {"channel_id": payload["name"], "user_id": assignee}))
+		self.assertFalse(frappe.db.exists("DocShare", {"share_doctype": "File", "share_name": doc.name, "user": assignee}))
 
 	def test_create_document_channel_returns_open_payload(self):
 		if not frappe.db.exists("DocType", "Raven Channel"):
@@ -478,6 +584,26 @@ class TestDinextRavenDocumentChannels(FrappeTestCase):
 				).db_insert()
 		frappe.clear_cache(user=email)
 		return email
+
+	def _make_workspace(self, **fields):
+		return frappe.get_doc(
+			{
+				"doctype": "Raven Workspace",
+				"workspace_name": f"Рабочая группа {random_string(6)}",
+				"type": "Public",
+				**fields,
+			}
+		).insert(ignore_permissions=True)
+
+	def _make_workspace_test_file(self):
+		return frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": f"workspace-{random_string(6)}.txt",
+				"content": "workspace-regression",
+				"is_private": 1,
+			}
+		).insert(ignore_permissions=True)
 
 	def _make_user(self, prefix: str) -> str:
 		return self._make_isolated_user(prefix, raven_user=True)

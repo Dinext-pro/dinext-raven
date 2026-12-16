@@ -11,7 +11,12 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, now_datetime
 
-from dinext_raven.setup.workspace import CHAT_WORKSPACE, get_chat_workspace
+from dinext_raven.setup.workspace import (
+	allows_public_join,
+	get_chat_workspace,
+	get_chat_workspaces,
+	get_standard_chat_workspace,
+)
 
 TRANSLATION_CONTEXT = "Dinext.Raven"
 RAVEN_USER_ROLE = "Raven User"
@@ -146,6 +151,47 @@ def ensure_raven_user(user: str) -> str | None:
 	return user
 
 
+def document_channel_workspace_options(user: str) -> dict:
+	memberships = {
+		row.workspace: row
+		for row in frappe.get_all(
+			"Raven Workspace Member", filters={"user": user}, fields=["workspace", "is_admin"]
+		)
+	}
+	choices = []
+	for workspace in get_chat_workspaces():
+		member = memberships.get(workspace.name)
+		if workspace.only_admins_can_create_channels:
+			can_create = member and member.is_admin
+		else:
+			can_create = member or allows_public_join(workspace)
+		if can_create:
+			choices.append({"name": workspace.name, "label": workspace.workspace_name or workspace.name})
+
+	default = get_standard_chat_workspace({choice["name"] for choice in choices})
+	if len(choices) == 1:
+		default = choices[0]["name"]
+	return {"workspaces": choices, "default_workspace": default}
+
+
+def resolve_document_channel_workspace(workspace: str | None) -> str:
+	options = document_channel_workspace_options(frappe.session.user)
+	if workspace:
+		if any(choice["name"] == workspace for choice in options["workspaces"]):
+			return workspace
+		frappe.throw(
+			_("The selected workspace is unavailable for channel creation.", context=TRANSLATION_CONTEXT),
+			frappe.PermissionError,
+		)
+	if options["default_workspace"]:
+		return options["default_workspace"]
+	if not options["workspaces"]:
+		frappe.throw(
+			_("You do not have a Raven workspace where you can create channels.", context=TRANSLATION_CONTEXT)
+		)
+	frappe.throw(_("Select a workspace to create the channel.", context=TRANSLATION_CONTEXT))
+
+
 def ensure_workspace_member(user: str, workspace: str | None = None) -> None:
 	workspace = workspace or get_chat_workspace()
 	raven_user = ensure_raven_user(user)
@@ -163,11 +209,11 @@ def ensure_workspace_member(user: str, workspace: str | None = None) -> None:
 	).insert(ignore_permissions=True)
 
 
-def add_channel_member(channel: str, user: str, is_admin: int = 0) -> None:
+def add_channel_member(channel: str, user: str, is_admin: int = 0, *, workspace: str | None = None) -> None:
 	raven_user = ensure_raven_user(user)
 	if not raven_user:
 		return
-	ensure_workspace_member(raven_user)
+	ensure_workspace_member(raven_user, workspace)
 	if frappe.db.exists("Raven Channel Member", {"channel_id": channel, "user_id": raven_user}):
 		return
 	frappe.get_doc(
@@ -308,13 +354,28 @@ def create_linked_channel(
 	is_synced: int = 0,
 	members: list[str] | None = None,
 	invitees: list[str] | None = None,
+	workspace: str | None = None,
 ) -> str:
 	if is_denied_doctype(doctype):
 		frappe.throw(_("This document type cannot have a Raven channel", context=TRANSLATION_CONTEXT))
 	if not frappe.db.exists(doctype, name):
 		frappe.throw(_("Document not found", context=TRANSLATION_CONTEXT))
 
-	workspace = get_chat_workspace()
+	workspace = workspace or get_chat_workspace()
+	if not is_synced and not ensure_raven_user(frappe.session.user):
+		frappe.throw(_("A Raven user profile is required to create a channel.", context=TRANSLATION_CONTEXT))
+
+	workspace_members = None
+	if not is_synced and not allows_public_join(frappe.get_cached_doc("Raven Workspace", workspace)):
+		workspace_members = set(
+			frappe.get_all("Raven Workspace Member", filters={"workspace": workspace}, pluck="user")
+		)
+		if frappe.session.user not in workspace_members:
+			frappe.throw(
+				_("The selected workspace is unavailable for channel creation.", context=TRANSLATION_CONTEXT),
+				frappe.PermissionError,
+			)
+
 	title = channel_name or document_title(doctype, name)
 	unique_name = unique_channel_name(title, workspace)
 	if channel_type not in {"Private", "Public", "Open"}:
@@ -348,8 +409,17 @@ def create_linked_channel(
 				)
 			)
 			continue
+		if workspace_members is not None and user not in workspace_members:
+			warn_user(
+				_(
+					"{0} was not added because they are not a workspace member.", context=TRANSLATION_CONTEXT
+				).format(user)
+			)
+			continue
 		grant_read_share_if_needed(doctype, name, user)
-		add_channel_member(channel.name, user, is_admin=1 if index == 0 or user == frappe.session.user else 0)
+		add_channel_member(
+			channel.name, user, is_admin=1 if index == 0 or user == frappe.session.user else 0, workspace=workspace
+		)
 	return channel.name
 
 
@@ -358,8 +428,11 @@ def sync_channel_members(channel: str, users: list[str]) -> None:
 	existing = set(
 		frappe.get_all("Raven Channel Member", filters={"channel_id": channel}, pluck="user_id")
 	)
-	for user in wanted - existing:
-		add_channel_member(channel, user)
+	added = wanted - existing
+	if added:
+		workspace = frappe.db.get_value("Raven Channel", channel, "workspace")
+		for user in added:
+			add_channel_member(channel, user, workspace=workspace)
 	for user in existing - wanted:
 		remove_channel_member(channel, user)
 

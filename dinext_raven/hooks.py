@@ -257,3 +257,4 @@ dinext_settings_workspace_children = ["Raven"]
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+dinext_dashboard_providers = ["dinext_raven.setup.workspace.dashboard_sources"]

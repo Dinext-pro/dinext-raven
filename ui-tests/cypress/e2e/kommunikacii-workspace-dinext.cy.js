@@ -22,12 +22,12 @@ describe("Чат-workspace Dinext и Raven в Settings", () => {
 		cy.get("img[src*='DI_SQ_NBG'], [style*='DI_SQ_NBG']", { timeout: 20000 }).should("exist");
 	});
 
-	it("оставляет Desk workspace Raven и карточку Settings Hub", () => {
+	it("оставляет Desk workspace Raven и карточку Settings", () => {
 		cy.openDesk("/app/raven");
 		cy.get(".title-text").should("contain", "Raven");
 		cy.get(".title-text").should("not.contain", "Dinext");
 
-		cy.visit("/app/dinext-settings-hub");
+		cy.visit("/app/settings");
 		cy.contains("a.dinext-workspace-hub__card", "Raven", { timeout: 20000 })
 			.should("have.attr", "href")
 			.and("include", "/app/raven");

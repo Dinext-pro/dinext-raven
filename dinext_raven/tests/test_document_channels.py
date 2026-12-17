@@ -34,10 +34,10 @@ from dinext_raven.setup.workspace import (
 	CHAT_WORKSPACE,
 	DESK_WORKSPACE,
 	DINEXT_CHAT_LOGO,
+	dashboard_sources,
 	ensure_chat_workspace,
 	get_chat_workspace,
 	nest_desk_workspace,
-	register_settings_hub_card,
 )
 
 
@@ -417,26 +417,15 @@ class TestDinextRavenDocumentChannels(FrappeTestCase):
 		if frappe.db.exists("Workspace", DESK_WORKSPACE):
 			self.assertEqual(frappe.db.get_value("Workspace", DESK_WORKSPACE, "name"), DESK_WORKSPACE)
 
-	def test_desk_raven_is_settings_child_and_hub_card(self):
+	def test_desk_raven_is_settings_child_and_dashboard_card(self):
 		if not frappe.db.exists("Workspace", DESK_WORKSPACE):
 			self.skipTest("Desk Workspace Raven is not installed")
 		nest_desk_workspace()
-		register_settings_hub_card()
 		self.assertEqual(frappe.db.get_value("Workspace", DESK_WORKSPACE, "parent_page"), "Settings")
 		self.assertEqual(frappe.db.get_value("Workspace", DESK_WORKSPACE, "is_hidden"), 0)
 		self.assertEqual(frappe.db.get_value("Workspace", DESK_WORKSPACE, "public"), 1)
-		try:
-			from dinext_common.setup.hub_catalog import SETTINGS_HUB_SETTINGS
-		except ImportError:
-			return
-		if not frappe.db.exists("DocType", "Dinext Workspace Settings Item"):
-			return
-		self.assertTrue(
-			frappe.db.exists(
-				"Dinext Workspace Settings Item",
-				{"parent": SETTINGS_HUB_SETTINGS, "element_type": "Workspace", "target": DESK_WORKSPACE},
-			)
-		)
+		cards = dashboard_sources()["sources"]["Settings"]["items"]
+		self.assertEqual([card["target"] for card in cards], [DESK_WORKSPACE])
 
 	def test_accessible_project_channel_filters_by_membership_and_role(self):
 		if not frappe.db.exists("DocType", "Project"):

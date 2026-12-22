@@ -8,8 +8,37 @@
 	display: none !important;
 }
 
+.new-timeline .activity-title:has(.dinext-raven-discuss) {
+	flex-wrap: wrap;
+}
+
+.new-timeline .timeline-actions:has(.dinext-raven-discuss) {
+	overflow: visible;
+}
+
+.new-timeline .timeline-actions .action-buttons:has(.dinext-raven-discuss) {
+	flex-wrap: wrap;
+	gap: var(--margin-xs);
+	overflow: visible;
+}
+
+.dinext-raven-activity-menu .dropdown-menu {
+	width: max-content;
+	max-width: calc(100vw - 2 * var(--padding-md));
+}
+
+.dinext-raven-activity-menu .dropdown-item {
+	white-space: normal;
+}
+
+.raven-chat .raven-chat-input .send-button svg path {
+	fill: currentColor;
+}
+
 .raven-chat {
 	position: fixed !important;
+	box-sizing: border-box;
+	max-width: 100%;
 	bottom: 0;
 	left: 60px;
 	margin: 0;
@@ -42,25 +71,84 @@
 	opacity: 1;
 }
 
+.raven-header {
+	cursor: grab;
+	touch-action: none;
+}
+
+.raven-header .btn,
+.raven-header button,
+.raven-header a {
+	cursor: pointer;
+}
+
+.raven-chat.dinext-raven-dragging .raven-header,
+.raven-chat.dinext-raven-dragging .raven-header .btn,
+.raven-chat.dinext-raven-dragging .raven-header button,
+.raven-chat.dinext-raven-dragging .raven-header a {
+	cursor: grabbing;
+	user-select: none;
+}
+
 html.dinext-raven-no-page-scroll {
 	overflow-y: hidden !important;
 }
 
-.timeline-actions .action-buttons:has(.dinext-raven-timeline-controls) {
-	overflow: visible;
+.raven-chat .raven-container {
+	--raven-content-width: 100%;
 }
 
-.dinext-raven-timeline-controls {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	margin-right: 4px;
+.raven-chat .raven-chat-view .raven-chat-view-container .raven-chat-input {
+	position: absolute;
+	inset-inline: 0;
+	width: auto;
 }
 
-.dinext-raven-timeline-controls .inner-group-button {
-	display: inline-flex;
+.raven-chat .raven-chat-input textarea {
+	flex: 1 1 0;
+	min-width: 0;
 }
 
-.dinext-raven-timeline-controls .dropdown-menu {
-	width: max-content;
+.raven-chat .raven-chat-input button {
+	flex-shrink: 0;
+}
+
+.raven-chat .raven-channel-header,
+.raven-chat .raven-channel-header-name {
+	min-width: 0;
+}
+
+.dinext-raven-widget-search {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 1;
+	pointer-events: none;
+}
+
+.dinext-raven-widget-search .icon-btn {
+	position: absolute;
+	inset-inline-start: 112px;
+	top: 5px;
+	pointer-events: auto;
+}
+
+.dinext-raven-widget-search input {
+	margin: var(--raven-header-height, 42px) var(--margin-xs) 0;
+	width: calc(100% - 2 * var(--margin-xs));
+	pointer-events: auto;
+}
+
+.dinext-raven-search-status {
+	padding: var(--padding-xs);
+	background: var(--card-bg);
+}
+
+.dinext-raven-widget-search[hidden],
+.dinext-raven-widget-search [hidden],
+.raven-chat .dinext-raven-search-miss {
+	display: none !important;
+}
+
+.raven-chat:has(.dinext-raven-widget-search input:not([hidden])) .raven-content-container[data-channel-list-view="true"] {
+	margin-top: var(--control-height);
 }

@@ -57,7 +57,7 @@ Dinext не копируются сюда: см. [AGENTS.md](AGENTS.md).
 
 - после install/migrate приводит chat workspace к имени `Dinext` и ставит логотип
   Dinext;
-- регистрирует Desk Workspace `Raven` как ребёнка Settings и карточку Settings Hub;
+- регистрирует Desk Workspace `Raven` как ребёнка Settings и карточку на дашборде Settings;
 - держит виджет Raven на Desk без лишнего scroll страницы;
 - создаёт и синхронизирует Private-канал проекта по составу команды;
 - на сохранённых формах заменяет «Send a Raven» на Discuss и открывает каналы
@@ -68,7 +68,7 @@ Dinext не копируются сюда: см. [AGENTS.md](AGENTS.md).
 | Приложение | Ответственность |
 | --- | --- |
 | `raven` | Каналы, сообщения, виджет, роли `Raven User`, UI `/raven`. Overlay его не заменяет. |
-| `dinext_common` | Desk-меню, Settings Hub, `configure_workspace_menu`, хук `dinext_settings_workspace_children`. |
+| `dinext_common` | Desk-меню, дашборд Settings, `configure_workspace_menu`, хук `dinext_settings_workspace_children`. |
 | `dinext_raven` | Overlay: workspace, виджет, связанные каналы, Discuss, иконка на форме Project. |
 | `dinext_projects` | Не required. Поле `Project.custom_ts_details` нужно для auto-канала проекта; без него Project-hooks — no-op. |
 
@@ -79,12 +79,13 @@ Dinext не копируются сюда: см. [AGENTS.md](AGENTS.md).
   переименовывается и не удаляется.
 - Desk Workspace `Raven` остаётся видимым и вкладывается под Settings через
   hook `dinext_settings_workspace_children = ["Raven"]`.
-- Карточка Settings Hub: workspace `Raven`, иконка `message-1`.
+- Карточка на дашборде Settings: workspace `Raven`, иконка `message-1`.
 - Виджет: на Raven 3.0 overlay сам монтирует `.raven-chat` на Desk (роль
   `Raven User`, чат включён в настройках Raven, не mobile), если upstream его
   не создал. Хост fixed, без `padding-bottom` у `.main-section`; свёрнутая
-  полоса уже (2/3 ширины) и полупрозрачная; overflow скрыт. Исходники `raven`
-  для этого не правятся.
+  полоса уже (2/3 ширины) и полупрозрачная; overflow скрыт. Полосу можно
+  сдвинуть мышью вдоль нижнего края экрана в свёрнутом и открытом виде;
+  место запоминается в браузере. Исходники `raven` для этого не правятся.
 - После SPA-навигации Desk сбрасывается scroll, прячутся stale `.page-container`,
   document overflow блокируется, если видимая страница помещается в viewport.
 - Один synced Private-канал на Project: имя из title, workspace `Dinext`,
@@ -119,7 +120,7 @@ bench --site your-site.local clear-cache
 
 После `after_install` и каждой `after_migrate` вызывается
 `dinext_raven.setup.workspace.setup_dinext_raven`: rename/merge chat workspace,
-логотип, nest Desk Raven, карточка Hub, backfill каналов проектов.
+логотип, nest Desk Raven, карточка на дашборде Settings, backfill каналов проектов.
 
 Тот же setup повторяет патч `dinext_raven.patches.v0_0.setup_dinext_raven`.
 
@@ -138,7 +139,7 @@ Raven. Pin не добавляет Raven или `dinext_raven` в production-mem
 - в Raven UI workspace называется `Dinext`, не `Raven`;
 - Desk Workspace `Raven` виден под Settings (настройки, пользователи, боты,
   интеграции);
-- на Settings Hub есть карточка «Raven».
+- на дашборде Settings есть карточка «Raven».
 
 Если на сайте уже есть и `Raven`, и `Dinext` как `Raven Workspace`, overlay
 переносит каналы и членов в `Dinext` и удаляет дубль `Raven`.
@@ -154,7 +155,8 @@ Raven. Pin не добавляет Raven или `dinext_raven` в production-mem
 Виджет переносится в `document.body`, если Raven вставил его внутрь
 `.main-section`. Свёрнутая полоса: ширина `2/3` от `--raven-content-width`
 (по умолчанию 400px), opacity `0.7`, на hover/focus — `1`. Развёрнутый контейнер
-ограничен `min(84vh, 100dvh - 48px)`.
+ограничен `min(84vh, 100dvh - 48px)`. Полосу можно сдвинуть мышью вдоль нижнего
+края в свёрнутом и открытом виде; место запоминается в браузере.
 
 ### Discuss на форме
 
@@ -346,8 +348,8 @@ bench --site your-site.local run-tests --app dinext_raven
 
 ### Overlay workspace, виджет и каналы
 
-- Chat workspace `Dinext`, логотип Dinext, Desk Raven под Settings и карточка Hub.
-- Виджет без лишнего scroll Desk; свёрнутая полоса уже и полупрозрачная.
+- Chat workspace `Dinext`, логотип Dinext, Desk Raven под Settings и карточка на дашборде Settings.
+- Виджет без лишнего scroll Desk; свёрнутая полоса уже, полупрозрачная и сдвигается вдоль нижнего края.
 - Synced Private-канал Project, Discuss на формах, invite/DocShare-политика.
 - Иконка канала на форме Project и открытие канала в виджете; без виджета — `/raven/...` в новой вкладке.
 
@@ -373,7 +375,7 @@ dinext_raven/
     ├── modules.txt                   # Модуль Dinext Raven
     ├── patches.txt                   # setup_dinext_raven
     ├── patches/v0_0/                 # Повтор setup на migrate
-    ├── setup/workspace.py            # Dinext workspace, nest, Hub
+    ├── setup/workspace.py            # Dinext workspace, nest, dinext_dashboard_providers
     ├── document_channels/            # Сервис, API, Project hooks
     ├── public/css/                   # Виджет и форма Project
     ├── public/js/                    # Виджет, Discuss, Project toolbar
@@ -385,7 +387,7 @@ dinext_raven/
 
 - `dinext_raven/hooks.py` — зависимости, Desk assets, Project events.
 - `dinext_raven/setup/workspace.py` — rename/merge `Raven Workspace`, логотип,
-  nest, Hub.
+  nest, dinext_dashboard_providers.
 - `dinext_raven/document_channels/service.py` — создание канала, члены,
   DocShare, denylist.
 - `dinext_raven/public/js/dinext_raven_discuss.js` — Discuss и драйвер виджета.

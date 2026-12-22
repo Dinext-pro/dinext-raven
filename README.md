@@ -57,7 +57,7 @@ In practice, the overlay does the following:
 
 - after install/migrate, sets the chat workspace name to `Dinext` and applies the logo
   Dinext;
-- registers the `Raven` Desk Workspace as a Settings child and adds a Settings Hub card;
+- registers the `Raven` Desk Workspace as a Settings child and adds a Settings dashboard card;
 - keeps the Raven widget on Desk without unnecessary page scrolling;
 - creates and synchronizes a project's Private channel based on team membership;
 - replaces Send a Raven with Discuss on saved forms and opens channels
@@ -68,7 +68,7 @@ Responsibilities are divided in the Dinext ecosystem as follows:
 | Application | Responsibility |
 | --- | --- |
 | `raven` | Channels, messages, widget, `Raven User` roles, `/raven` UI. The overlay does not replace it. |
-| `dinext_common` | Desk menus, Settings Hub, `configure_workspace_menu`, the `dinext_settings_workspace_children` hook. |
+| `dinext_common` | Desk menus, Settings dashboard, `configure_workspace_menu`, the `dinext_settings_workspace_children` hook. |
 | `dinext_raven` | Overlay: workspace, widget, linked channels, Discuss, Project form icon. |
 | `dinext_projects` | Not required. The `Project.custom_ts_details` field is needed for the automatic project channel; without it, Project hooks are no-ops. |
 
@@ -79,12 +79,13 @@ Responsibilities are divided in the Dinext ecosystem as follows:
   renamed nor deleted.
 - The `Raven` Desk Workspace remains visible and is nested under Settings through
   hook `dinext_settings_workspace_children = ["Raven"]`.
-- Settings Hub card: workspace `Raven`, icon `message-1`.
+- Settings dashboard card: workspace `Raven`, icon `message-1`.
 - Widget: on Raven 3.0, the overlay mounts `.raven-chat` on Desk itself (`Raven User`
   role, chat enabled in Raven settings, not mobile) if upstream has not
   created it. The host is fixed, without `.main-section` `padding-bottom`; the collapsed
-  bar is narrower (2/3 width) and translucent; overflow is hidden. The `raven` source
-  is not edited for this.
+  bar is narrower (2/3 width) and translucent; overflow is hidden. The bar can be
+  dragged along the bottom edge when collapsed or expanded, and the browser remembers
+  its place. The `raven` source is not edited for this.
 - After Desk SPA navigation, scroll is reset, stale `.page-container` elements are hidden,
   and document overflow is locked when the visible page fits in the viewport.
 - One synced Private channel per Project: name from the title, workspace `Dinext`,
@@ -119,7 +120,7 @@ bench --site your-site.local clear-cache
 
 After `after_install` and each `after_migrate`, the following is called:
 `dinext_raven.setup.workspace.setup_dinext_raven`: rename/merge chat workspace,
-logo, Desk Raven nesting, Hub card, project channel backfill.
+logo, Desk Raven nesting, dashboard card, project channel backfill.
 
 The same setup is repeated by the `dinext_raven.patches.v0_0.setup_dinext_raven` patch.
 
@@ -138,7 +139,7 @@ After migrate:
 - in the Raven UI, the workspace is called `Dinext`, not `Raven`;
 - the `Raven` Desk Workspace is visible under Settings (settings, users, bots,
   integrations);
-- Settings Hub has a Raven card.
+- Settings dashboard has a Raven card.
 
 If both `Raven` and `Dinext` already exist on the site as `Raven Workspace` records, the overlay
 moves channels and members into `Dinext` and deletes the duplicate `Raven`.
@@ -154,7 +155,8 @@ Global assets from `hooks.py`:
 The widget moves to `document.body` if Raven inserted it inside
 `.main-section`. The collapsed bar is `2/3` of `--raven-content-width`
 (400px by default), with opacity `0.7`, rising to `1` on hover/focus. The expanded container
-is limited to `min(84vh, 100dvh - 48px)`.
+is limited to `min(84vh, 100dvh - 48px)`. The bar can be dragged along the bottom
+edge when collapsed or expanded; the browser remembers its place.
 
 ### Discuss on the form
 
@@ -346,8 +348,8 @@ Commit dates are not invented here.
 
 ### Workspace overlay, widget and channels
 
-- `Dinext` chat workspace, Dinext logo, Desk Raven under Settings and a Hub card.
-- Widget without unnecessary Desk scrolling; a narrower, translucent collapsed bar.
+- `Dinext` chat workspace, Dinext logo, Desk Raven under Settings and a dashboard card.
+- Widget without unnecessary Desk scrolling; a narrower, translucent collapsed bar that can be dragged along the bottom edge.
 - Synced Private Project channel, Discuss on forms, invitation/DocShare policy.
 - Project form channel icon and channel opening in the widget; without the widget, `/raven/...` opens in a new tab.
 
@@ -373,7 +375,7 @@ dinext_raven/
     ├── modules.txt                   # Dinext Raven module
     ├── patches.txt                   # setup_dinext_raven
     ├── patches/v0_0/                 # Repeat setup on migrate
-    ├── setup/workspace.py            # Dinext workspace, nest, Hub
+    ├── setup/workspace.py            # Dinext workspace, nest, dinext_dashboard_providers
     ├── document_channels/            # Service, API, Project hooks
     ├── public/css/                   # Widget and Project form
     ├── public/js/                    # Widget, Discuss, Project toolbar
@@ -385,7 +387,7 @@ Main components:
 
 - `dinext_raven/hooks.py` — dependencies, Desk assets, Project events.
 - `dinext_raven/setup/workspace.py` — `Raven Workspace` rename/merge, logo,
-  nest, Hub.
+  nest, dinext_dashboard_providers.
 - `dinext_raven/document_channels/service.py` — channel creation, members,
   DocShare, denylist.
 - `dinext_raven/public/js/dinext_raven_discuss.js` — Discuss and widget driver.

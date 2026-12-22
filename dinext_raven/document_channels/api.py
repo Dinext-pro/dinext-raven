@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 import frappe
 from frappe import _
@@ -11,11 +12,13 @@ from frappe import _
 from dinext_raven.document_channels.service import (
 	TRANSLATION_CONTEXT,
 	create_linked_channel,
+	document_channel_workspace_options,
 	get_assignees,
 	get_linked_channels,
 	get_share_users,
 	get_synced_channel,
 	is_denied_doctype,
+	resolve_document_channel_workspace,
 	user_has_document_relationship,
 )
 from dinext_raven.setup.workspace import CHAT_WORKSPACE
@@ -92,19 +95,49 @@ def get_accessible_project_channel(project: str) -> dict | None:
 	}
 
 
+def _channel_route(workspace: str, channel: str) -> str:
+	return f"/raven/{quote(workspace, safe='')}/{quote(channel, safe='')}"
+
+
 @frappe.whitelist()
 def get_document_channels(doctype: str, name: str) -> list[dict]:
 	_assert_can_discuss(doctype, name)
-	workspace = CHAT_WORKSPACE
 	visible = []
 	for channel in get_linked_channels(doctype, name):
 		if channel.is_archived:
 			continue
 		if not _can_open_channel(channel.name):
 			continue
-		channel["route"] = f"/raven/{channel.workspace or workspace}/{channel.name}"
+		channel["route"] = _channel_route(channel.workspace or CHAT_WORKSPACE, channel.name)
 		visible.append(channel)
 	return visible
+
+
+@frappe.whitelist()
+def get_document_recipients(doctype: str, name: str) -> list[dict]:
+	"""Resolve each channel by ID, using Raven's current-user channel and user directories."""
+	from raven.api.raven_channel import get_all_channels
+
+	_assert_can_discuss(doctype, name)
+	directory = get_all_channels(hide_archived=True)
+	recipients = [
+		{"name": row["name"], "label": row["channel_name"], "kind": "Channel", "context": row["workspace"]}
+		for row in directory["channels"]
+	]
+	if directory["dm_channels"]:
+		# Use the installed directory handler, including site-specific agent visibility.
+		method = frappe.override_whitelisted_method("raven.api.raven_users.get_list")
+		profiles = {p["name"]: p for p in frappe.get_attr(method)() if p["enabled"]}
+		for channel in directory["dm_channels"]:
+			profile = profiles.get(channel["peer_user_id"])
+			if profile:
+				recipients.append({
+					"name": channel["name"],
+					"label": profile["full_name"] or profile["name"],
+					"kind": profile["type"],
+					"context": profile["name"],
+				})
+	return recipients
 
 
 @frappe.whitelist()
@@ -123,6 +156,12 @@ def get_invite_candidates(doctype: str, name: str) -> list[dict]:
 	return rows
 
 
+@frappe.whitelist()
+def get_document_channel_workspaces(doctype: str, name: str) -> dict:
+	_assert_can_discuss(doctype, name)
+	return document_channel_workspace_options(frappe.session.user)
+
+
 @frappe.whitelist(methods=["POST"])
 def create_document_channel(
 	doctype: str,
@@ -130,8 +169,10 @@ def create_document_channel(
 	channel_name: str | None = None,
 	channel_type: str = "Private",
 	invitees=None,
+	workspace: str | None = None,
 ) -> dict:
 	_assert_can_discuss(doctype, name)
+	workspace = resolve_document_channel_workspace(workspace)
 	invite_list = _parse_list(invitees)
 	members = get_assignees(doctype, name) + get_share_users(doctype, name) + [frappe.session.user]
 	channel = create_linked_channel(
@@ -142,17 +183,18 @@ def create_document_channel(
 		is_synced=0,
 		members=members,
 		invitees=invite_list,
+		workspace=workspace,
 	)
 	values = frappe.db.get_value(
 		"Raven Channel",
 		channel,
-		["name", "channel_name", "workspace"],
+		["channel_name", "workspace"],
 		as_dict=True,
 	)
-	workspace = (values and values.workspace) or CHAT_WORKSPACE
+	workspace = (values and values.workspace) or workspace
 	return {
-		"name": values.name if values else channel,
+		"name": channel,
 		"channel_name": values.channel_name if values else channel,
 		"workspace": workspace,
-		"route": f"/raven/{workspace}/{values.name if values else channel}",
+		"route": _channel_route(workspace, channel),
 	}

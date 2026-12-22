@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import frappe
 from frappe import _
 
@@ -16,7 +18,7 @@ SETTINGS_WORKSPACE = "Settings"
 DINEXT_CHAT_LOGO = "/assets/dinext_common/images/DI_SQ_NBG.png"
 TRANSLATION_CONTEXT = "Dinext.Raven"
 
-RAVEN_HUB_ITEM = {
+RAVEN_CARD = {
 	"section": "Workspaces",
 	"element_type": "Workspace",
 	"target": DESK_WORKSPACE,
@@ -29,7 +31,6 @@ RAVEN_HUB_ITEM = {
 def setup_dinext_raven() -> None:
 	ensure_chat_workspace()
 	nest_desk_workspace()
-	register_settings_hub_card()
 	from dinext_raven.document_channels.project import backfill_project_channels
 
 	backfill_project_channels()
@@ -126,23 +127,33 @@ def _ensure_desk_raven_settings_child() -> None:
 		frappe.db.set_value("Workspace", DESK_WORKSPACE, updates, update_modified=False)
 
 
-def register_settings_hub_card() -> None:
-	if "dinext_common" not in frappe.get_installed_apps():
-		return
-	try:
-		from dinext_common.setup.hub_catalog import SETTINGS_HUB_SETTINGS, register_hub_items
-	except ImportError:
-		return
-	register_hub_items(
-		[RAVEN_HUB_ITEM],
-		source_app=APP_NAME,
-		settings_name=SETTINGS_HUB_SETTINGS,
+def dashboard_sources():
+	return {"priority": 75, "sources": {"Settings": {"items": [RAVEN_CARD]}}}
+
+
+def get_chat_workspaces() -> list:
+	return frappe.get_all(
+		"Raven Workspace",
+		fields=["name", "workspace_name", "type", "can_only_join_via_invite", "only_admins_can_create_channels"],
+		order_by="workspace_name asc",
 	)
 
 
+def allows_public_join(workspace) -> bool:
+	return workspace.type == "Public" and not workspace.can_only_join_via_invite
+
+
+def get_standard_chat_workspace(names: Collection[str]) -> str | None:
+	return next((name for name in (CHAT_WORKSPACE, VENDOR_CHAT_WORKSPACE) if name in names), None)
+
+
 def get_chat_workspace() -> str:
-	if frappe.db.exists("Raven Workspace", CHAT_WORKSPACE):
-		return CHAT_WORKSPACE
-	if frappe.db.exists("Raven Workspace", VENDOR_CHAT_WORKSPACE):
-		return VENDOR_CHAT_WORKSPACE
-	frappe.throw(_("Chat workspace Dinext is not available", context=TRANSLATION_CONTEXT))
+	workspaces = get_chat_workspaces()
+	standard = get_standard_chat_workspace({workspace.name for workspace in workspaces})
+	if standard:
+		return standard
+	if len(workspaces) == 1:
+		workspace = workspaces[0]
+		if allows_public_join(workspace) and not workspace.only_admins_can_create_channels:
+			return workspace.name
+	frappe.throw(_("No Raven workspace is available for automatic document channels.", context=TRANSLATION_CONTEXT))

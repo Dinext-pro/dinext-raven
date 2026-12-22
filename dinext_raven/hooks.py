@@ -24,11 +24,15 @@ required_apps = ["dinext_common", "raven"]
 # Includes in <head>
 # ------------------
 
+update_website_context = "dinext_raven.website.update_apps_context"
+after_app_build = "dinext_raven.build.after_app_build"
+extend_bootinfo = "dinext_raven.build.extend_bootinfo"
+
 # include js, css files in header of desk.html
-app_include_css = "/assets/dinext_raven/css/dinext_raven.css?v=discuss-dropdown-1"
+app_include_css = "/assets/dinext_raven/css/dinext_raven.css?v=activity-discuss-2"
 app_include_js = [
-	"/assets/dinext_raven/js/dinext_raven_widget.js?v=desk-widget-mount-1",
-	"/assets/dinext_raven/js/dinext_raven_discuss.js?v=kanban-card-raven-1",
+	"/assets/dinext_raven/js/dinext_raven_widget.js?v=desk-widget-search-1",
+	"/assets/dinext_raven/js/dinext_raven_discuss.js?v=activity-discuss-4",
 ]
 
 # include js, css files in header of web template
@@ -253,3 +257,4 @@ dinext_settings_workspace_children = ["Raven"]
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+dinext_dashboard_providers = ["dinext_raven.setup.workspace.dashboard_sources"]
